@@ -573,17 +573,17 @@ test('權限按鈕與新按鈕並存 -> 互不觸發，權限按鈕不受 3 分�
   }
   const allow = await request('abcde')
   const deny = await request('fghij')
-  await click(world, USER, allow, 'perm:allow:abcde')
-  await waitFor(() => listPermissions(world).length === 1, 'allow')
+  await click(world, USER, deny, 'perm:deny:fghij')
+  await waitFor(() => listPermissions(world).length === 1, 'deny')
   expect(findMessage(world, message.id).buttons).toHaveLength(2)
   await press(world, USER, message, '確認')
   expect(listPermissions(world)).toHaveLength(1)
   await skip(world, 181_000)
-  await click(world, USER, deny, 'perm:deny:fghij')
-  await waitFor(() => listPermissions(world).length === 2, 'deny')
+  await click(world, USER, allow, 'perm:allow:abcde')
+  await waitFor(() => listPermissions(world).length === 2, 'allow')
   expect(listPermissions(world)).toEqual([
-    { request_id: 'abcde', behavior: 'allow' },
     { request_id: 'fghij', behavior: 'deny' },
+    { request_id: 'abcde', behavior: 'allow' },
   ])
 }, TEST_TIMEOUT_MS)
 
