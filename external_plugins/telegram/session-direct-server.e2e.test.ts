@@ -240,6 +240,19 @@ async function reply(world: World, text: string): Promise<Record<string, unknown
   return rpc(world, 'tools/call', { name: 'reply', arguments: { chat_id: String(USER_ID), text } })
 }
 
+test('直送模式 reply 帶 buttons -> 回明確錯誤且不送出（按下事件回不到本 session）', async () => {
+  const world = await startWorld()
+  await initialize(world)
+  await waitFor(() => world.subscribed.length > 0, 'session-direct subscription')
+  const result = await rpc(world, 'tools/call', {
+    name: 'reply',
+    arguments: { chat_id: String(USER_ID), text: 't', buttons: ['確認'], requester_message_id: '1' },
+  })
+  expect(result.isError).toBe(true)
+  expect((result.content as { text: string }[])[0]?.text).toContain('not supported in session-direct mode')
+  expect(world.fake.callsOf('sendMessage')).toEqual([])
+}, TEST_TIMEOUT_MS)
+
 test('直送模式：以專屬 scope 訂閱，不宣告權限 relay，同 session id 兩次啟動 scope 相同', async () => {
   const sessionId = randomUUID()
   for (let run = 0; run < 2; run++) {
