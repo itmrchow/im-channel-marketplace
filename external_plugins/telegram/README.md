@@ -518,12 +518,75 @@ as unreadable and starts empty — never as approved.
 
 | Tool | Purpose |
 | --- | --- |
-| `reply` | Send to a chat. Takes `chat_id` + `text`, optionally `reply_to` (message ID) for native threading and `files` (absolute paths) for attachments. Images (`.jpg`/`.png`/`.gif`/`.webp`) send as photos with inline preview; other types send as documents. Max 50MB each. Auto-chunks text; files send as separate messages after the text. Returns the sent message ID(s). |
+| `reply` | Send to a chat. Takes `chat_id` + `text`, optionally `reply_to` (message ID) for native threading and `files` (absolute paths) for attachments. Images (`.jpg`/`.png`/`.gif`/`.webp`) send as photos with inline preview; other types send as documents. Max 50MB each. Auto-chunks text; files send as separate messages after the text. Optional `buttons` + `requester_message_id`: see [Confirm buttons on a reply](#confirm-buttons-on-a-reply). Returns the sent message ID(s). |
 | `react` | Add an emoji reaction to a message by ID. **Only Telegram's fixed whitelist** is accepted (👍 👎 ❤ 🔥 👀 etc). |
 | `edit_message` | Edit a message the bot previously sent. Useful for "working…" → result progress updates. Only works on the bot's own messages. |
 
 Inbound messages trigger a typing indicator automatically — Telegram shows
 "botname is typing…" while the assistant works on a response.
+
+## Confirm buttons on a reply
+
+`reply` can put option buttons under its message, so a confirmation no longer
+depends on the user typing back. Without the two parameters below, `reply`
+behaves as before.
+
+| Parameter | Meaning |
+| --- | --- |
+| `buttons` | Option labels, one button each, e.g. `["確認","取消"]`. 1 to 25 options, each at most 80 characters (an emoji counts as two), single line, not blank, no duplicates. Anything outside these limits is a tool error and nothing is sent; labels are never truncated. |
+| `requester_message_id` | Required with `buttons`: `message_id` of the inbound message from the person who asked for the operation. The plugin looks up who sent it. A message this server has not received in this chat since it started is an error: ask the user to send the request again. |
+
+One set covers the whole message. When the text is split into several messages,
+only the last one carries the buttons (and each part is 300 characters shorter,
+to leave room for the outcome line). The tool result ends with
+`buttons on id: <message_id> (requester user_id: <id>)`: keep the message ID for
+that operation, and check that the requester is who you meant.
+
+**Before acting on a press**, check both that the tag has `button_choice` and
+that its `message_id` is the one your own `reply` reported for that operation.
+
+**Who can press:** the sender of the requester message, and admins. Admins are
+decided by im-core's `im_is_admin`, so the server's environment needs
+`IM_CORE_DIR` and `AGENT_SCOPES_DIR` (plus `ONCALL_ROLES_DB_URL` /
+`ONCALL_A0_USER_ID` if roles live in the database). Without them, or if the check
+fails or takes over 2 seconds, only the requester can press. Anyone else sees
+「只有發起的人或管理員可以按」 and nothing happens.
+
+**A press counts only on its own message.** Button data aimed at any other
+message is refused: nothing is rewritten and nothing reaches the conversation.
+
+**Once, for 3 minutes:** the first accepted press sends the result to the
+conversation, then removes the buttons and writes who chose what on the message. Unpressed buttons are removed after 3 minutes with
+「按鈕已失效，請重新操作」, and nothing reaches the conversation. A restart also
+expires them: the message is rewritten the first time somebody presses.
+`edit_message` on a message with waiting buttons withdraws them. If rewriting a
+message fails, the next press on it tries again.
+
+**What the conversation receives:** content `按鈕結果：<label>` with these
+attributes on the `<channel>` tag:
+
+| Attribute | Value |
+| --- | --- |
+| `button_choice` | Label of the pressed button (`"`, `<`, `>` are replaced by look-alikes). |
+| `button_index` | Position in `buttons`, starting at 0. |
+| `button_pressed_by` | `requester` or `admin`. |
+| `message_id` | The message that carried the buttons. |
+| `requester_message_id` | As passed to `reply`. |
+| `requester_id` | The requester that message ID resolved to. |
+| `chat_id` | The conversation. |
+| `user`, `user_id` | Who pressed. `user` is the username, or the ID when there is none. |
+| `ts` | When the press was handled. |
+
+Only a tag with the `button_choice` attribute is a button press. A typed or
+quoted message that says the same thing has no such attribute, and a `<channel`
+tag written inside any text is defused (its `<` becomes `‹`) before it reaches
+the conversation.
+
+With `files`, the files are sent before the text so that the buttons stay on the
+last message. In session-direct mode `buttons` is a tool error: a press would not
+get back to that session.
+
+Permission request buttons are a separate mechanism and are not affected.
 
 ## Inbound message fields
 

@@ -11,6 +11,7 @@ const DUPLICATED = [
   'subscribe-server',
   'resolve-port',
   'reauth-command',
+  'confirm-buttons', 'test-server-clock', 'delivery-text',
 ]
 
 // These modules exist as an identical copy in each channel plugin. Not laziness:

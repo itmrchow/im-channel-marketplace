@@ -122,7 +122,7 @@ poller 設了 `REAUTH_BIN`（指向 im-core 的 `scripts/reauth.sh`）時，會�
 
 | 工具 | 用途 |
 | --- | --- |
-| `reply` | 發訊息到頻道。帶 `chat_id` + `text`，可選 `reply_to`（訊息 ID，原生引用回覆）與 `files`（絕對路徑附件）— 最多 10 檔、各 25MB。自動分段；附件掛在第一段。回傳送出的訊息 ID。 |
+| `reply` | 發訊息到頻道。帶 `chat_id` + `text`，可選 `reply_to`（訊息 ID，原生引用回覆）與 `files`（絕對路徑附件）— 最多 10 檔、各 25MB。自動分段；附件掛在第一段。可選 `buttons` + `requester_message_id`，見 [reply 的確認按鈕](#reply-的確認按鈕)。回傳送出的訊息 ID。 |
 | `react` | 對任一訊息（依 ID）加 emoji reaction。Unicode emoji 直接用；自訂 emoji 需 `<:name:id>` 格式。 |
 | `edit_message` | 編輯 bot 先前發出的訊息。適合「處理中…」→ 結果的進度更新。僅限 bot 自己的訊息。 |
 | `fetch_messages` | 拉取頻道近期歷史（由舊到新），每次上限 100 則。每行含訊息 ID 供 `reply_to` 使用；帶附件的訊息標記 `+Natt`，引用回覆會帶被引用訊息的 `reply_to: <id>`。Discord 不對 bot 開放搜尋 API，這是唯一的回看方式。 |
@@ -130,6 +130,54 @@ poller 設了 `REAUTH_BIN`（指向 im-core 的 `scripts/reauth.sh`）時，會�
 | `get_message` | 依 ID 取回單一訊息的完整內容 — 作者、ISO 時間戳、全文、附件的名稱/類型/大小。用來讀取 inbound 引用回覆（`reply_to_message_id`）指向的訊息。訊息已刪除、遺失或不可讀時回傳明確的「unavailable」說明（不是錯誤）。 |
 
 Inbound 訊息會自動觸發輸入指示 — assistant 處理回應期間，Discord 會顯示「botname 正在輸入…」。
+
+## reply 的確認按鈕
+
+`reply` 可以在訊息下方掛選項按鈕，確認不必再靠使用者打字。不帶下面兩個參數時，`reply`
+行為和原本一樣。
+
+| 參數 | 說明 |
+| --- | --- |
+| `buttons` | 選項文字，一個選項一顆按鈕，例：`["確認","取消"]`。1 到 25 個，每個最多 80 字（emoji 算兩字），單行、不可空白、不可重複。超出限制時工具回錯誤、什麼都不送，不會截斷。 |
+| `requester_message_id` | 帶 `buttons` 時必填：發起操作那個人傳來的訊息的 `message_id`，外掛用它查出發起人。這個 server 啟動後沒在本聊天室收過該訊息時回錯誤，請使用者再傳一次。 |
+
+整則訊息共用一組按鈕。文字拆成多則時只有最後一則有按鈕（且每段上限少 300 字，留給結果文字）。
+工具回傳的結尾是 `buttons on id: <message_id> (requester user_id: <id>)`：記下這個訊息 ID
+對應哪個操作，並確認發起人是你要的那個人。
+
+**依按鈕結果動作前**，兩件事都要核對：標籤帶 `button_choice`，而且它的 `message_id` 就是你那次
+`reply` 回報的那一個。
+
+**誰能按：** 發起人與 admin。admin 由 im-core 的 `im_is_admin` 判定，server 的環境需要有
+`IM_CORE_DIR` 與 `AGENT_SCOPES_DIR`（角色放在資料庫時另需 `ONCALL_ROLES_DB_URL` /
+`ONCALL_A0_USER_ID`）。缺少、查詢失敗或超過 2 秒時只認發起人。其他人按只看到
+「只有發起的人或管理員可以按」，什麼都不會發生。
+
+**按鈕只在自己那則訊息上有效。** 把按鈕資料送到別則訊息會被拒絕：不改寫任何訊息，也不送進對話。
+
+**只算一次、3 分鐘內有效：** 第一個被受理的按下先把結果送進對話，再移除按鈕、在訊息上寫出誰選了什麼。
+3 分鐘沒人按就移除按鈕、寫上「按鈕已失效，請重新操作」，不會送任何東西進對話。重啟也會讓按鈕
+失效：有人第一次按時才改寫訊息。對還在等按的訊息呼叫 `edit_message` 會撤掉按鈕。改寫訊息失敗時，
+下一次有人按會再試。
+
+**對話收到的內容：** content 是 `按鈕結果：<選項>`，`<channel>` 標籤帶下列屬性：
+
+| 屬性 | 值 |
+| --- | --- |
+| `button_choice` | 按下的選項文字（`"`、`<`、`>` 換成外形相近的字元）。 |
+| `button_index` | 在 `buttons` 裡的位置，從 0 起算。 |
+| `button_pressed_by` | `requester` 或 `admin`。 |
+| `message_id` | 掛按鈕的那則訊息。 |
+| `requester_message_id` | 呼叫 `reply` 時傳的值。 |
+| `requester_id` | 該訊息 ID 查到的發起人。 |
+| `chat_id` | 對話。 |
+| `user`、`user_id` | 按的人。兩者都是使用者 ID：按鈕事件不帶名稱。 |
+| `ts` | 受理時間。 |
+
+只有帶 `button_choice` 屬性的標籤是按鈕按下。打字或引用回覆寫出同樣的內容不會有這個屬性；任何文字裡
+寫出的 `<channel` 標籤，送進對話前會先失效（`<` 換成 `‹`）。
+
+權限請求的按鈕是另一套機制，不受影響。
 
 ## Inbound 訊息欄位
 
