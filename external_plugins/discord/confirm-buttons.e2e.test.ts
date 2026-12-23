@@ -703,6 +703,18 @@ test('附件檔名、歷史訊息與單則訊息含引號或 channel 標籤 -> �
   }
 }, TEST_TIMEOUT_MS)
 
+test('edit_message 失敗後重試成功 -> 舊按鈕一併移除', async () => {
+  const world = await startWorld()
+  const message = await ask(world)
+  const edit = { name: 'edit_message', arguments: { chat_id: world.channel, message_id: message.id, text: '已取消' } }
+  world.faults.refuseEdits = true
+  await rpc(world, 'tools/call', edit)
+  world.faults.refuseEdits = false
+  await rpc(world, 'tools/call', edit)
+  expect(findMessage(world, message.id).content).toBe('已取消')
+  expect(findMessage(world, message.id).buttons).toEqual([])
+}, TEST_TIMEOUT_MS)
+
 test('edit_message 失敗而按鈕已撤掉 -> 下一次按把訊息改成已失效', async () => {
   const world = await startWorld()
   const message = await ask(world)

@@ -169,9 +169,34 @@ test('按下比送出回應早到且按的是別則訊息 -> 拒絕，原訊息�
   expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
 })
 
-test('送出一直沒回來 -> 不受理', async () => {
-  const { buttons, ids } = setUp({ arm: false })
-  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'mismatch' })
+test('送出超過等待時間 -> 請按的人再按一次，送出回來後照常受理', async () => {
+  const { buttons, ids, id } = setUp({ arm: false })
+  const out = record()
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.calls).toEqual(['notice:按鈕還在送出中，請再按一次'])
+  buttons.arm(id, BUTTON_MESSAGE, async () => {})
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
+})
+
+test('欠改寫時的按下沒有改到訊息 -> 那句留著給下一次按', async () => {
+  const { buttons, ids } = setUp()
+  await press(buttons, ids[0]!, REQUESTER, record(true))
+  const skipped = record()
+  skipped.surface.retire = async () => false
+  await press(buttons, ids[0]!, REQUESTER, skipped)
+  const out = record()
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.calls).toEqual(['retire:這則已經有人按過了|已選擇「確認」（由 @user111 按下）'])
+})
+
+test('欠改寫的訊息被編輯 -> 回報仍掛著按鈕，欠的結果不被蓋掉', async () => {
+  const { buttons, ids } = setUp()
+  await press(buttons, ids[0]!, REQUESTER, record(true))
+  expect(buttons.cancel(CHAT, BUTTON_MESSAGE)).toBe(true)
+  buttons.markUnwritten(PLACE, '按鈕已失效，請重新操作')
+  const out = record()
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.calls).toEqual(['retire:這則已經有人按過了|已選擇「確認」（由 @user111 按下）'])
 })
 
 test.each([
@@ -224,7 +249,10 @@ function record(failResolve = false): Recorded {
         if (failResolve) throw new Error('edit failed')
         calls.push(`resolve:${toast}|${line}`)
       },
-      retire: async (toast, line) => void calls.push(`retire:${toast}|${line}`),
+      retire: async (toast, line) => {
+        calls.push(`retire:${toast}|${line}`)
+        return true
+      },
     },
   }
 }

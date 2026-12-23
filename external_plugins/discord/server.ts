@@ -1205,6 +1205,7 @@ async function handleConfirmPress(
       retire: async (toast, line) => {
         await ephemeral(toast)
         await editMessage(rest, channelId, messageId, buildRewrite(line))
+        return true
       },
     },
     deliver: deliverToChannel,

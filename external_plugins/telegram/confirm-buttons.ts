@@ -29,6 +29,7 @@ export const SEND_WAIT_MS = 1000
 export const FORBIDDEN_TEXT = '只有發起的人或管理員可以按'
 export const EXPIRED_TEXT = '按鈕已失效，請重新操作'
 export const USED_TEXT = '這則已經有人按過了'
+export const SENDING_TEXT = '按鈕還在送出中，請再按一次'
 
 const BUTTON_ID_BYTES = 8
 const MAX_REMEMBERED_REQUESTERS = 1000
@@ -84,6 +85,8 @@ export type PressResult =
   | { kind: 'unknown' }
   /** Not that message's button: nothing may change. */
   | { kind: 'mismatch' }
+  /** The send has not returned, so the press cannot be checked yet. */
+  | { kind: 'sending' }
 
 export type ConfirmButtons = {
   /** Record who sent an inbound message that reached the conversation. */
@@ -94,7 +97,7 @@ export type ConfirmButtons = {
   arm: (id: string, messageId: string, onExpire: () => Promise<unknown>) => void
   /** The set was never sent. */
   discard: (id: string) => void
-  /** Withdraw the set on a message. @returns Whether there was one waiting. */
+  /** Withdraw the set on a message. @returns Whether the message may still show buttons. */
   cancel: (chatId: string, messageId: string) => boolean
   /** Rewriting a finished set's message failed: hand line to its next press. */
   markUnwritten: (place: MessagePlace, line: string) => void
@@ -109,8 +112,8 @@ export type ButtonSurface = {
   notice: (text: string) => Promise<unknown>
   /** Answer the press, append line to the message and drop its buttons. */
   resolve: (toast: string, line: string) => Promise<unknown>
-  /** Like resolve, for a set this process does not know. */
-  retire: (toast: string, line: string) => Promise<unknown>
+  /** Like resolve, for a set this process no longer holds. @returns Whether the message was rewritten. */
+  retire: (toast: string, line: string) => Promise<boolean>
 }
 
 export type Presser = {
@@ -208,8 +211,9 @@ export function createConfirmButtons(deps: {
   }
 
   const markUnwritten = (place: MessagePlace, line: string): void => {
+    // The first owed line stays: a later failure must not replace a result with "expired".
     for (const done of settled.values()) {
-      if (isSamePlace(done, place)) done.unwrittenLine = line
+      if (isSamePlace(done, place)) done.unwrittenLine ??= line
     }
   }
 
@@ -295,7 +299,8 @@ export function createConfirmButtons(deps: {
         settle(id, 'expired')
         return true
       }
-      return false
+      // A rewrite still owed means the buttons never came off.
+      return [...settled.values()].some(done => isSamePlace(done, place) && done.unwrittenLine !== undefined)
     },
 
     press: async (customId, userId, place) => {
@@ -305,6 +310,7 @@ export function createConfirmButtons(deps: {
       if (waiting && waiting.messageId === undefined) await waitForSend(waiting)
 
       const entry = pending.get(id)
+      if (entry && entry.messageId === undefined) return { kind: 'sending' }
       if (!entry) {
         const done = settled.get(id)
         if (done) return answerSettled(done, place)
@@ -391,12 +397,17 @@ export async function handleButtonPress(opts: {
 
   if (result.kind === 'forbidden') return void (await attempt(() => surface.notice(FORBIDDEN_TEXT)))
   if (result.kind === 'mismatch') return void (await attempt(() => surface.notice(EXPIRED_TEXT)))
+  if (result.kind === 'sending') return void (await attempt(() => surface.notice(SENDING_TEXT)))
   if (result.kind === 'unknown') return void (await attempt(() => surface.retire(EXPIRED_TEXT, EXPIRED_TEXT)))
   if (result.kind !== 'accepted') {
     const text = result.kind === 'used' ? USED_TEXT : EXPIRED_TEXT
     const { staleLine } = result
     if (staleLine === undefined) return void (await attempt(() => surface.notice(text)))
-    if (!(await attempt(() => surface.retire(text, staleLine)))) opts.buttons.markUnwritten(place, staleLine)
+    let rewritten = false
+    await attempt(async () => {
+      rewritten = await surface.retire(text, staleLine)
+    })
+    if (!rewritten) opts.buttons.markUnwritten(place, staleLine)
     return
   }
 

@@ -1255,10 +1255,11 @@ async function handleConfirmPress(ctx: Filter<Context, 'callback_query:data'>): 
   // A client may send any data for any message; the keyboard is Telegram's own.
   const isOnMessage =
     keyboard?.flat().some(b => 'callback_data' in b && b.callback_data === ctx.callbackQuery.data) ?? false
-  const rewrite = async (line: string): Promise<void> => {
-    if (!message || !('text' in message) || !message.text) return
+  const rewrite = async (line: string): Promise<boolean> => {
+    if (!message || !('text' in message) || !message.text) return false
     // No reply_markup: that is what removes the buttons.
     await ctx.editMessageText(appendLine(message.text, line), message.entities ? { entities: message.entities } : {})
+    return true
   }
   // Answering fails for a press older than Telegram's window; the rewrite must still happen.
   const answer = (text: string, show_alert: boolean): Promise<unknown> =>
@@ -1282,7 +1283,7 @@ async function handleConfirmPress(ctx: Filter<Context, 'callback_query:data'>): 
       },
       retire: async (toast, line) => {
         await answer(toast, true)
-        if (isOnMessage) await rewrite(line)
+        return isOnMessage && (await rewrite(line))
       },
     },
     deliver: deliverToChannel,

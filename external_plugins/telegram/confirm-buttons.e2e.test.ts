@@ -582,6 +582,24 @@ test('檔名、MIME 與引用內容含引號或 channel 標籤 -> 送進對話�
   expect(Object.values(delivered.meta).filter(value => /["<>]/.test(value))).toEqual([])
 }, TEST_TIMEOUT_MS)
 
+test('欠改寫時先收到超出範圍的按鈕資料 -> 之後正常按仍補寫', async () => {
+  const world = await startWorld()
+  const message = await ask(world)
+  world.fake.failing.add('editMessageText')
+  await rpc(world, 'tools/call', {
+    name: 'edit_message',
+    arguments: { chat_id: String(world.chat), message_id: String(message.id), text: '已取消' },
+  })
+  world.fake.failing.delete('editMessageText')
+  const answered = listToasts(world).length
+  await tap(world, USER, message, message.buttons[0]!.callback_data.replace(/:0$/, ':99'))
+  await waitFor(() => listToasts(world).length > answered, 'answer')
+  const before = world.fake.callsOf('editMessageText').length
+  await tap(world, USER, message, message.buttons[0]!.callback_data)
+  await waitFor(() => world.fake.callsOf('editMessageText').length > before, 'owed rewrite')
+  expect(findMessage(world, message.id).buttons).toEqual([])
+}, TEST_TIMEOUT_MS)
+
 test('edit_message 失敗而按鈕已撤掉 -> 下一次按把訊息改成已失效', async () => {
   const world = await startWorld()
   const message = await ask(world)
