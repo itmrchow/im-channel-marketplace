@@ -43,7 +43,8 @@ import {
 } from './control-plane'
 import { restartAgent } from './restart-agent'
 import { consumeStartupNotice } from './startup-notice'
-import { neutralizeChannelTags, sanitizeDelivery, sanitizeMetaText } from './meta-text'
+import { neutralizeChannelTags, sanitizeDelivery } from './delivery-text'
+import { sanitizeMetaText } from './meta-text'
 import {
   appendLine,
   BUTTON_ID_PREFIX,

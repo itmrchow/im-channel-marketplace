@@ -33,7 +33,8 @@ import {
 } from './control-plane'
 import { restartAgent } from './restart-agent'
 import { consumeStartupNotice } from './startup-notice'
-import { sanitizeDelivery, sanitizeMetaText } from './meta-text'
+import { sanitizeDelivery } from './delivery-text'
+import { sanitizeMetaText } from './meta-text'
 import {
   createPermissionHeadline,
   createSystemTextFormatter,

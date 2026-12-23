@@ -47,36 +47,3 @@ export function sanitizeMetaText(value: string): string {
   }
   return out
 }
-
-// The `<` of an opening or closing channel tag, also with spaces or zero-width
-// characters slipped in. Only that character changes, so the text stays readable.
-const CHANNEL_TAG_START = /<(?=[\s\u200B-\u200F\u2060]*\/?[\s\u200B-\u200F\u2060]*channel)/gi
-
-/**
- * Keep user-controlled text from reading as a <channel> tag of its own. The
- * harness is not known to escape tag bodies, and a forged tag could carry any
- * attribute.
- *
- * @param text - Text headed for the conversation.
- * @returns The text with the `<` of every channel tag replaced by `‹`.
- */
-export function neutralizeChannelTags(text: string): string {
-  return text.replace(CHANNEL_TAG_START, '‹')
-}
-
-/**
- * Make one channel notification safe to send: no tag in its body, nothing in an
- * attribute value that could end the attribute.
- *
- * @param delivery - The notification body and attributes.
- * @returns A sanitized copy.
- */
-export function sanitizeDelivery(delivery: { content: string; meta: Record<string, string> }): {
-  content: string
-  meta: Record<string, string>
-} {
-  return {
-    content: neutralizeChannelTags(delivery.content),
-    meta: Object.fromEntries(Object.entries(delivery.meta).map(([key, value]) => [key, sanitizeMetaText(value)])),
-  }
-}
