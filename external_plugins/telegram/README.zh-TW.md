@@ -426,16 +426,23 @@ Inbound 訊息會自動觸發輸入指示 — assistant 處理回應期間，Tel
 | `requester_message_id` | 帶 `buttons` 時必填：發起操作那個人傳來的訊息的 `message_id`，外掛用它查出發起人。這個 server 啟動後沒在本聊天室收過該訊息時回錯誤，請使用者再傳一次。 |
 
 整則訊息共用一組按鈕。文字拆成多則時只有最後一則有按鈕（且每段上限少 300 字，留給結果文字）。
-工具回傳的結尾是 `buttons on id: <message_id>`，記下它就能把按鈕結果對回原本的清單。
+工具回傳的結尾是 `buttons on id: <message_id> (requester user_id: <id>)`：記下這個訊息 ID
+對應哪個操作，並確認發起人是你要的那個人。
+
+**依按鈕結果動作前**，兩件事都要核對：標籤帶 `button_choice`，而且它的 `message_id` 就是你那次
+`reply` 回報的那一個。
 
 **誰能按：** 發起人與 admin。admin 由 im-core 的 `im_is_admin` 判定，server 的環境需要有
 `IM_CORE_DIR` 與 `AGENT_SCOPES_DIR`（角色放在資料庫時另需 `ONCALL_ROLES_DB_URL` /
 `ONCALL_A0_USER_ID`）。缺少、查詢失敗或超過 2 秒時只認發起人。其他人按只看到
 「只有發起的人或管理員可以按」，什麼都不會發生。
 
-**只算一次、3 分鐘內有效：** 第一個被受理的按下會移除按鈕，並在訊息上寫出誰選了什麼。
+**按鈕只在自己那則訊息上有效。** 把按鈕資料送到別則訊息會被拒絕：不改寫任何訊息，也不送進對話。
+
+**只算一次、3 分鐘內有效：** 第一個被受理的按下先把結果送進對話，再移除按鈕、在訊息上寫出誰選了什麼。
 3 分鐘沒人按就移除按鈕、寫上「按鈕已失效，請重新操作」，不會送任何東西進對話。重啟也會讓按鈕
-失效：有人第一次按時才改寫訊息。對還在等按的訊息呼叫 `edit_message` 會撤掉按鈕。
+失效：有人第一次按時才改寫訊息。對還在等按的訊息呼叫 `edit_message` 會撤掉按鈕。改寫訊息失敗時，
+下一次有人按會再試。
 
 **對話收到的內容：** content 是 `按鈕結果：<選項>`，`<channel>` 標籤帶下列屬性：
 
@@ -446,11 +453,13 @@ Inbound 訊息會自動觸發輸入指示 — assistant 處理回應期間，Tel
 | `button_pressed_by` | `requester` 或 `admin`。 |
 | `message_id` | 掛按鈕的那則訊息。 |
 | `requester_message_id` | 呼叫 `reply` 時傳的值。 |
+| `requester_id` | 該訊息 ID 查到的發起人。 |
 | `chat_id` | 對話。 |
 | `user`、`user_id` | 按的人。`user` 是 username，沒有時是使用者 ID。 |
 | `ts` | 受理時間。 |
 
-只有帶 `button_choice` 屬性的標籤是按鈕按下。打字或引用回覆寫出同樣的內容不會有這個屬性。
+只有帶 `button_choice` 屬性的標籤是按鈕按下。打字或引用回覆寫出同樣的內容不會有這個屬性；任何文字裡
+寫出的 `<channel` 標籤，送進對話前會先失效（`<` 換成 `‹`）。
 
 同時帶 `files` 時先送附檔再送文字，讓按鈕留在最後一則。session 直送模式帶 `buttons` 會回錯誤：
 按下事件回不到那個 session。

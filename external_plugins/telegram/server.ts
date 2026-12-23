@@ -33,7 +33,7 @@ import {
 } from './control-plane'
 import { restartAgent } from './restart-agent'
 import { consumeStartupNotice } from './startup-notice'
-import { sanitizeMetaText } from './meta-text'
+import { sanitizeDelivery, sanitizeMetaText } from './meta-text'
 import {
   createPermissionHeadline,
   createSystemTextFormatter,
@@ -643,7 +643,8 @@ async function deliverToChannel({ content, meta }: ChannelDelivery): Promise<voi
   try {
     await mcp.notification({
       method: 'notifications/claude/channel',
-      params: { content, meta },
+      // Names, captions, filenames and quotes are all sender-controlled.
+      params: sanitizeDelivery({ content, meta }),
     })
     // Without this line "sent but the session never saw it" (JP-190's failure
     // mode) and "never sent at all" look identical in the logs.
@@ -876,7 +877,10 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           sentIds.length === 1
             ? `sent (id: ${sentIds[0]})`
             : `sent ${sentIds.length} parts (ids: ${sentIds.join(', ')})`
-        const buttonNote = buttonMessageId === undefined ? '' : `, buttons on id: ${buttonMessageId}`
+        const buttonNote =
+          prepared && buttonMessageId !== undefined
+            ? `, buttons on id: ${buttonMessageId} (requester user_id: ${prepared.requesterId})`
+            : ''
         return { content: [{ type: 'text', text: `${result}${buttonNote}` }] }
       }
       case 'react': {
@@ -909,13 +913,18 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
         const editFormat = (args.format as string | undefined) ?? 'text'
         const editParseMode = editFormat === 'markdownv2' ? 'MarkdownV2' as const : undefined
         // An edit without reply_markup drops the buttons, so withdraw the set with them.
-        confirmButtons.cancel(args.chat_id as string, String(args.message_id))
+        const place = { chatId: String(args.chat_id), messageId: String(args.message_id) }
+        const withdrawn = confirmButtons.cancel(place.chatId, place.messageId)
         const edited = await bot.api.editMessageText(
           args.chat_id as string,
           Number(args.message_id),
           args.text as string,
           ...(editParseMode ? [{ parse_mode: editParseMode }] : []),
-        )
+        ).catch(err => {
+          // The buttons are withdrawn but still on screen: rewrite on their next press.
+          if (withdrawn) confirmButtons.markUnwritten(place, EXPIRED_TEXT)
+          throw err
+        })
         const id = typeof edited === 'object' ? edited.message_id : args.message_id
         return { content: [{ type: 'text', text: `edited (id: ${id})` }] }
       }
@@ -1241,6 +1250,10 @@ function buildButtonKeyboard(buttons: readonly Button[]): InlineKeyboard {
 async function handleConfirmPress(ctx: Filter<Context, 'callback_query:data'>): Promise<void> {
   const message = ctx.callbackQuery.message
   const { id, username, first_name } = ctx.from
+  const keyboard = message && 'reply_markup' in message ? message.reply_markup?.inline_keyboard : undefined
+  // A client may send any data for any message; the keyboard is Telegram's own.
+  const isOnMessage =
+    keyboard?.flat().some(b => 'callback_data' in b && b.callback_data === ctx.callbackQuery.data) ?? false
   const rewrite = async (line: string): Promise<void> => {
     if (!message || !('text' in message) || !message.text) return
     // No reply_markup: that is what removes the buttons.
@@ -1254,7 +1267,7 @@ async function handleConfirmPress(ctx: Filter<Context, 'callback_query:data'>): 
   await handleButtonPress({
     buttons: confirmButtons,
     customId: ctx.callbackQuery.data,
-    messageId: String(message?.message_id ?? ''),
+    place: { chatId: String(message?.chat.id ?? ''), messageId: String(message?.message_id ?? '') },
     presser: {
       id: String(id),
       user: username ?? String(id),
@@ -1268,7 +1281,7 @@ async function handleConfirmPress(ctx: Filter<Context, 'callback_query:data'>): 
       },
       retire: async (toast, line) => {
         await answer(toast, true)
-        await rewrite(line)
+        if (isOnMessage) await rewrite(line)
       },
     },
     deliver: deliverToChannel,

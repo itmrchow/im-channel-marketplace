@@ -43,7 +43,7 @@ import {
 } from './control-plane'
 import { restartAgent } from './restart-agent'
 import { consumeStartupNotice } from './startup-notice'
-import { sanitizeMetaText } from './meta-text'
+import { neutralizeChannelTags, sanitizeDelivery, sanitizeMetaText } from './meta-text'
 import {
   appendLine,
   BUTTON_ID_PREFIX,
@@ -643,7 +643,8 @@ async function deliverToChannel({ content, meta }: ChannelDelivery): Promise<voi
   try {
     await mcp.notification({
       method: 'notifications/claude/channel',
-      params: { content, meta },
+      // Names, captions, filenames and quotes are all sender-controlled.
+      params: sanitizeDelivery({ content, meta }),
     })
     // Without this line "sent but the session never saw it" (JP-190's failure
     // mode) and "never sent at all" look identical in the logs.
@@ -895,7 +896,10 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           sentIds.length === 1
             ? `sent (id: ${sentIds[0]})`
             : `sent ${sentIds.length} parts (ids: ${sentIds.join(', ')})`
-        const buttonNote = buttonMessageId === undefined ? '' : `, buttons on id: ${buttonMessageId}`
+        const buttonNote =
+          prepared && buttonMessageId !== undefined
+            ? `, buttons on id: ${buttonMessageId} (requester user_id: ${prepared.requesterId})`
+            : ''
         return { content: [{ type: 'text', text: `${result}${buttonNote}` }] }
       }
       case 'fetch_messages': {
@@ -927,7 +931,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
                   return `[${new Date(m.timestamp).toISOString()}] ${who}: ${text}  (id: ${m.id}${atts}${replyTo})`
                 })
                 .join('\n')
-        return { content: [{ type: 'text', text: out }] }
+        return { content: [{ type: 'text', text: neutralizeChannelTags(out) }] }
       }
       case 'react': {
         // No message fetch first: the reaction route takes ids, and the old
@@ -939,10 +943,15 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
       case 'edit_message': {
         const ch = await fetchAllowedChannel(args.chat_id as string)
         // An edited message no longer says what the buttons confirm: withdraw them.
-        const withdrawn = confirmButtons.cancel(args.chat_id as string, args.message_id as string)
+        const place = { chatId: String(args.chat_id), messageId: String(args.message_id) }
+        const withdrawn = confirmButtons.cancel(place.chatId, place.messageId)
         const edited = await editMessage(rest, ch.id, args.message_id as string, {
           content: args.text as string,
           ...(withdrawn ? { components: [] } : {}),
+        }).catch(err => {
+          // The buttons are withdrawn but still on screen: rewrite on their next press.
+          if (withdrawn) confirmButtons.markUnwritten(place, EXPIRED_TEXT)
+          throw err
         })
         return { content: [{ type: 'text', text: `edited (id: ${edited.id})` }] }
       }
@@ -959,9 +968,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
           const kb = (att.size / 1024).toFixed(0)
           lines.push(`  ${path}  (${safeAttName(att)}, ${att.contentType ?? 'unknown'}, ${kb}KB)`)
         }
-        return {
-          content: [{ type: 'text', text: `downloaded ${lines.length} attachment(s):\n${lines.join('\n')}` }],
-        }
+        const listing = `downloaded ${lines.length} attachment(s):\n${lines.join('\n')}`
+        return { content: [{ type: 'text', text: neutralizeChannelTags(listing) }] }
       }
       case 'get_message': {
         // Guard the id first: an empty message_id would build
@@ -987,7 +995,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async req => {
               sizeBytes: att.size,
             })),
           }
-          return { content: [{ type: 'text', text: formatMessageDetail(detail) }] }
+          return { content: [{ type: 'text', text: neutralizeChannelTags(formatMessageDetail(detail)) }] }
         } catch (err) {
           // Deleted / never-existed / unreadable — surface a clear, non-fatal
           // result so the model can carry on instead of the whole call erroring.
@@ -1175,7 +1183,7 @@ async function handleConfirmPress(
   await handleButtonPress({
     buttons: confirmButtons,
     customId: interaction.customId,
-    messageId,
+    place: { chatId: channelId, messageId },
     // A click carries no username; `<@id>` renders as the presser's name.
     presser: { id: userId, user: userId, label: `<@${userId}>` },
     surface: {

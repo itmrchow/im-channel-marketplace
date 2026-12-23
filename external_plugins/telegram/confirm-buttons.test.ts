@@ -24,6 +24,8 @@ const ADMIN = '222'
 const STRANGER = '333'
 const BUTTON_MESSAGE = '900'
 const SHORT_TTL_MS = 30
+const PLACE = { chatId: CHAT, messageId: BUTTON_MESSAGE }
+const OTHER_MESSAGE = { chatId: CHAT, messageId: '901' }
 
 const dirs: string[] = []
 
@@ -86,50 +88,50 @@ test('發起訊息不在收訊紀錄 -> 拒絕建立按鈕', () => {
 
 test('發起人按 -> 受理並帶回選項與原訊息', async () => {
   const { buttons, ids } = setUp()
-  expect(await buttons.press(ids[1]!, REQUESTER)).toEqual({
-    kind: 'accepted', choice: '取消', choiceIndex: 1, byAdmin: false, chatId: CHAT, requesterMessageId: REQUEST_MESSAGE,
+  expect(await buttons.press(ids[1]!, REQUESTER, PLACE)).toEqual({
+    kind: 'accepted', choice: '取消', choiceIndex: 1, byAdmin: false, chatId: CHAT, requesterId: REQUESTER, requesterMessageId: REQUEST_MESSAGE,
   })
 })
 
 test('admin 按別人發起的 -> 受理並標示 admin', async () => {
   const { buttons, ids } = setUp()
-  expect(await buttons.press(ids[0]!, ADMIN)).toMatchObject({ kind: 'accepted', choice: '確認', byAdmin: true })
+  expect(await buttons.press(ids[0]!, ADMIN, PLACE)).toMatchObject({ kind: 'accepted', choice: '確認', byAdmin: true })
 })
 
 test('發起人按 -> 不查 admin 名單', async () => {
   let asked = 0
   const { buttons, ids } = setUp({ isAdmin: async () => { asked += 1; return false } })
-  await buttons.press(ids[0]!, REQUESTER)
+  await buttons.press(ids[0]!, REQUESTER, PLACE)
   expect(asked).toBe(0)
 })
 
 test('其他人按 -> 拒絕，發起人之後仍可按', async () => {
   const { buttons, ids } = setUp()
-  expect(await buttons.press(ids[0]!, STRANGER)).toEqual({ kind: 'forbidden' })
-  expect(await buttons.press(ids[0]!, REQUESTER)).toMatchObject({ kind: 'accepted' })
+  expect(await buttons.press(ids[0]!, STRANGER, PLACE)).toEqual({ kind: 'forbidden' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
 })
 
 test('admin 查詢失敗 -> 視為非 admin', async () => {
   const { buttons, ids } = setUp({ isAdmin: async () => { throw new Error('boom') } })
-  expect(await buttons.press(ids[0]!, ADMIN)).toEqual({ kind: 'forbidden' })
+  expect(await buttons.press(ids[0]!, ADMIN, PLACE)).toEqual({ kind: 'forbidden' })
 })
 
 test('同一則再按一次 -> 回已按過', async () => {
   const { buttons, ids } = setUp()
-  await buttons.press(ids[0]!, REQUESTER)
-  expect(await buttons.press(ids[1]!, REQUESTER)).toEqual({ kind: 'used' })
+  await buttons.press(ids[0]!, REQUESTER, PLACE)
+  expect(await buttons.press(ids[1]!, REQUESTER, PLACE)).toEqual({ kind: 'used' })
 })
 
 test('admin 查詢期間發起人先按 -> 只生效一次', async () => {
   const { buttons, ids } = setUp({ isAdmin: async () => { await sleep(20); return true } })
-  const [byAdmin, byRequester] = await Promise.all([buttons.press(ids[0]!, ADMIN), buttons.press(ids[1]!, REQUESTER)])
+  const [byAdmin, byRequester] = await Promise.all([buttons.press(ids[0]!, ADMIN, PLACE), buttons.press(ids[1]!, REQUESTER, PLACE)])
   expect(byRequester).toMatchObject({ kind: 'accepted', choice: '取消' })
   expect(byAdmin).toEqual({ kind: 'used' })
 })
 
 test('admin 查詢期間逾時 -> 不受理', async () => {
   const { buttons, ids, expired } = setUp({ ttlMs: SHORT_TTL_MS, isAdmin: async () => { await sleep(SHORT_TTL_MS * 3); return true } })
-  expect(await buttons.press(ids[0]!, ADMIN)).toEqual({ kind: 'expired' })
+  expect(await buttons.press(ids[0]!, ADMIN, PLACE)).toEqual({ kind: 'expired' })
   expect(expired).toHaveLength(1)
 })
 
@@ -137,7 +139,7 @@ test('超過期限沒按 -> 改寫訊息一次，之後按回已失效', async (
   const { buttons, ids, expired } = setUp({ ttlMs: SHORT_TTL_MS })
   await sleep(SHORT_TTL_MS * 3)
   expect(expired).toHaveLength(1)
-  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'expired' })
   expect(expired).toHaveLength(1)
 })
 
@@ -145,23 +147,59 @@ test('timer 沒跑但時間已超過期限 -> 按下時判失效', async () => {
   let clock = 1000
   const { buttons, ids, expired } = setUp({ now: () => clock })
   clock += 3 * 60 * 1000
-  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'expired' })
   expect(expired).toHaveLength(1)
 })
 
-test('按下比送出回應早到 -> 照常受理，之後 arm 不起 timer', async () => {
+test('按下比送出回應早到 -> 等送出回來才受理，之後不起 timer 改寫', async () => {
   const { buttons, ids, id } = setUp({ arm: false, ttlMs: SHORT_TTL_MS })
-  expect(await buttons.press(ids[0]!, REQUESTER)).toMatchObject({ kind: 'accepted' })
+  const early = buttons.press(ids[0]!, REQUESTER, PLACE)
   const expired: number[] = []
   buttons.arm(id, BUTTON_MESSAGE, async () => void expired.push(1))
+  expect(await early).toMatchObject({ kind: 'accepted' })
   await sleep(SHORT_TTL_MS * 3)
   expect(expired).toEqual([])
+})
+
+test('按下比送出回應早到且按的是別則訊息 -> 拒絕，原訊息仍可按', async () => {
+  const { buttons, ids, id } = setUp({ arm: false })
+  const early = buttons.press(ids[0]!, REQUESTER, OTHER_MESSAGE)
+  buttons.arm(id, BUTTON_MESSAGE, async () => {})
+  expect(await early).toEqual({ kind: 'mismatch' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
+})
+
+test('送出一直沒回來 -> 不受理', async () => {
+  const { buttons, ids } = setUp({ arm: false })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'mismatch' })
+})
+
+test.each([
+  ['別則訊息', OTHER_MESSAGE],
+  ['別的聊天室的同號訊息', { chatId: '999', messageId: BUTTON_MESSAGE }],
+])('按下的是%s -> 拒絕且不用掉那組按鈕', async (_name, place) => {
+  const { buttons, ids } = setUp()
+  expect(await buttons.press(ids[0]!, REQUESTER, place)).toEqual({ kind: 'mismatch' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
+  expect(await buttons.press(ids[0]!, REQUESTER, place)).toEqual({ kind: 'mismatch' })
+})
+
+test.each([
+  ['超出範圍的選項', (id: string) => `btn:${id}:99`],
+  ['不存在的按鈕組', () => 'btn:0000000000000000:0'],
+  ['格式不對的資料', () => 'btn:zzz'],
+])('待按訊息上收到%s -> 不改寫，按鈕照常可按', async (_name, forge) => {
+  const { buttons, ids, id } = setUp()
+  const out = record()
+  await press(buttons, forge(id), STRANGER, out)
+  expect(out.calls).toEqual(['notice:按鈕已失效，請重新操作'])
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toMatchObject({ kind: 'accepted' })
 })
 
 test('重啟前的按鈕 -> unknown', async () => {
   const { ids } = setUp()
   const restarted = createConfirmButtons({ isAdmin: async () => true })
-  expect(await restarted.press(ids[0]!, REQUESTER)).toEqual({ kind: 'unknown' })
+  expect(await restarted.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'unknown' })
 })
 
 test('訊息被改寫 -> 那組按鈕作廢，timer 不再改寫', async () => {
@@ -170,7 +208,7 @@ test('訊息被改寫 -> 那組按鈕作廢，timer 不再改寫', async () => {
   expect(buttons.cancel(CHAT, BUTTON_MESSAGE)).toBe(true)
   await sleep(SHORT_TTL_MS * 3)
   expect(expired).toEqual([])
-  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+  expect(await buttons.press(ids[0]!, REQUESTER, PLACE)).toEqual({ kind: 'expired' })
 })
 
 type Recorded = { surface: ButtonSurface; calls: string[]; delivered: ButtonDelivery[] }
@@ -195,7 +233,7 @@ async function press(buttons: ConfirmButtons, customId: string, userId: string, 
   await handleButtonPress({
     buttons,
     customId,
-    messageId: BUTTON_MESSAGE,
+    place: PLACE,
     presser: { id: userId, user: `user${userId}`, label: `@user${userId}` },
     surface: out.surface,
     deliver: async delivery => void out.delivered.push(delivery),
@@ -219,6 +257,7 @@ test('受理 -> 訊息記下誰選了什麼，結果用結構化欄位送進對�
     button_choice: '確認',
     button_index: '0',
     button_pressed_by: 'admin',
+    requester_id: REQUESTER,
     requester_message_id: REQUEST_MESSAGE,
   })
 })
@@ -235,7 +274,7 @@ test('其他人、重複按、重啟前按鈕 -> 只提示，不送結果', asyn
   const out = record()
   await press(buttons, ids[0]!, STRANGER, out)
   await press(createConfirmButtons({ isAdmin: async () => true }), ids[0]!, REQUESTER, out)
-  await buttons.press(ids[0]!, REQUESTER)
+  await buttons.press(ids[0]!, REQUESTER, PLACE)
   await press(buttons, ids[0]!, REQUESTER, out)
   expect(out.calls).toEqual([
     'notice:只有發起的人或管理員可以按',
@@ -243,6 +282,56 @@ test('其他人、重複按、重啟前按鈕 -> 只提示，不送結果', asyn
     'notice:這則已經有人按過了',
   ])
   expect(out.delivered).toEqual([])
+})
+
+test('chat_id 以數字傳入 -> 編輯訊息仍能作廢那組按鈕', async () => {
+  const buttons = createConfirmButtons({ isAdmin: async () => false })
+  buttons.noteRequester(CHAT, REQUEST_MESSAGE, REQUESTER)
+  const pending = buttons.prepare(Number(CHAT) as unknown as string, {
+    labels: ['確認'],
+    requesterMessageId: REQUEST_MESSAGE,
+  })
+  buttons.arm(pending.id, BUTTON_MESSAGE, async () => {})
+  expect(buttons.cancel(CHAT, BUTTON_MESSAGE)).toBe(true)
+})
+
+test('改訊息一直沒回應 -> 結果已經送進對話', async () => {
+  const { buttons, ids } = setUp()
+  const out = record()
+  out.surface.resolve = () => new Promise(() => {})
+  void press(buttons, ids[0]!, REQUESTER, out)
+  await sleep(SHORT_TTL_MS)
+  expect(out.delivered).toHaveLength(1)
+})
+
+test('受理後改訊息失敗 -> 下一次按補寫同一句結果，只補一次', async () => {
+  const { buttons, ids } = setUp()
+  await press(buttons, ids[0]!, REQUESTER, record(true))
+  const out = record()
+  await press(buttons, ids[0]!, REQUESTER, out)
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.calls).toEqual([
+    'retire:這則已經有人按過了|已選擇「確認」（由 @user111 按下）',
+    'notice:這則已經有人按過了',
+  ])
+})
+
+test('到期改訊息失敗、補寫又失敗 -> 之後的按下繼續補寫', async () => {
+  const buttons = createConfirmButtons({ isAdmin: async () => false, ttlMs: SHORT_TTL_MS })
+  buttons.noteRequester(CHAT, REQUEST_MESSAGE, REQUESTER)
+  const pending = buttons.prepare(CHAT, { labels: ['確認'], requesterMessageId: REQUEST_MESSAGE })
+  buttons.arm(pending.id, BUTTON_MESSAGE, async () => {
+    throw new Error('edit failed')
+  })
+  await sleep(SHORT_TTL_MS * 3)
+  const failing = record()
+  failing.surface.retire = async () => {
+    throw new Error('still failing')
+  }
+  await press(buttons, pending.buttons[0]!.customId, STRANGER, failing)
+  const out = record()
+  await press(buttons, pending.buttons[0]!.customId, STRANGER, out)
+  expect(out.calls).toEqual(['retire:按鈕已失效，請重新操作|按鈕已失效，請重新操作'])
 })
 
 test('appendLine -> 結果接在原文之後', () => {
