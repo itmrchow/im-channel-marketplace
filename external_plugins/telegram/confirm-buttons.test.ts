@@ -289,3 +289,8 @@ test('admin 查詢逾時 -> 不是 admin', async () => {
   writeFileSync(join(root, 'scripts', 'lib', 'lib-loader.sh'), 'im_is_admin() { sleep 5; return 0; }\n')
   expect(await checkImAdmin('telegram', ADMIN, { PATH: process.env.PATH, IM_CORE_DIR: root }, 100)).toBe(false)
 })
+
+test('emoji 文字超過 80 個 UTF-16 單位 -> 拒絕，送出前就擋下', () => {
+  expect(() => parseButtonRequest(['😀'.repeat(41)], '1')).toThrow('max 80')
+  expect(parseButtonRequest(['😀'.repeat(40)], '1')?.labels).toHaveLength(1)
+})

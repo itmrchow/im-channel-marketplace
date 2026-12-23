@@ -131,10 +131,10 @@ export function parseButtonRequest(buttons: unknown, requesterMessageId: unknown
   for (const label of labels) {
     if (label.trim() === '') throw new Error('button label must not be blank')
     if (LINE_BREAK_OR_CONTROL_RE.test(label)) throw new Error('button label must be a single line')
-    const length = [...label].length
-    if (length > MAX_BUTTON_LABEL_LENGTH) {
+    // UTF-16 units, as discord.js counts: an emoji is two.
+    if (label.length > MAX_BUTTON_LABEL_LENGTH) {
       throw new Error(
-        `button label too long: ${length} characters, max ${MAX_BUTTON_LABEL_LENGTH} ("${label.slice(0, LABEL_PREVIEW_LENGTH)}…")`,
+        `button label too long: ${label.length} characters, max ${MAX_BUTTON_LABEL_LENGTH} ("${label.slice(0, LABEL_PREVIEW_LENGTH)}…")`,
       )
     }
   }

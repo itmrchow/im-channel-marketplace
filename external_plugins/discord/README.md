@@ -142,7 +142,7 @@ behaves as before.
 
 | Parameter | Meaning |
 | --- | --- |
-| `buttons` | Option labels, one button each, e.g. `["確認","取消"]`. 1 to 25 options, each at most 80 characters, single line, not blank, no duplicates. Anything outside these limits is a tool error and nothing is sent; labels are never truncated. |
+| `buttons` | Option labels, one button each, e.g. `["確認","取消"]`. 1 to 25 options, each at most 80 characters (an emoji counts as two), single line, not blank, no duplicates. Anything outside these limits is a tool error and nothing is sent; labels are never truncated. |
 | `requester_message_id` | Required with `buttons`: `message_id` of the inbound message from the person who asked for the operation. The plugin looks up who sent it. A message this server has not received in this chat since it started is an error: ask the user to send the request again. |
 
 One set covers the whole message. When the text is split into several messages,
