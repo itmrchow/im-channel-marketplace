@@ -124,7 +124,7 @@ see im-core's README. Without `REAUTH_BIN` both commands route like any text.
 
 | Tool | Purpose |
 | --- | --- |
-| `reply` | Send to a channel. Takes `chat_id` + `text`, optionally `reply_to` (message ID) for native threading and `files` (absolute paths) for attachments — max 10 files, 25MB each. Auto-chunks; files attach to the first chunk. Returns the sent message ID(s). |
+| `reply` | Send to a channel. Takes `chat_id` + `text`, optionally `reply_to` (message ID) for native threading and `files` (absolute paths) for attachments — max 10 files, 25MB each. Auto-chunks; files attach to the first chunk. Optional `buttons` + `requester_message_id`: see [Confirm buttons on a reply](#confirm-buttons-on-a-reply). Returns the sent message ID(s). |
 | `react` | Add an emoji reaction to any message by ID. Unicode emoji work directly; custom emoji need `<:name:id>` form. |
 | `edit_message` | Edit a message the bot previously sent. Useful for "working…" → result progress updates. Only works on the bot's own messages. |
 | `fetch_messages` | Pull recent history from a channel (oldest-first). Capped at 100 per call. Each line includes the message ID so the model can `reply_to` it; messages with attachments are marked `+Natt`, and quote-replies carry `reply_to: <id>` of the referenced message. Discord's search API isn't exposed to bots, so this is the only lookback. |
@@ -133,6 +133,54 @@ see im-core's README. Without `REAUTH_BIN` both commands route like any text.
 
 Inbound messages trigger a typing indicator automatically — Discord shows
 "botname is typing…" while the assistant works on a response.
+
+## Confirm buttons on a reply
+
+`reply` can put option buttons under its message, so a confirmation no longer
+depends on the user typing back. Without the two parameters below, `reply`
+behaves as before.
+
+| Parameter | Meaning |
+| --- | --- |
+| `buttons` | Option labels, one button each, e.g. `["確認","取消"]`. 1 to 25 options, each at most 80 characters, single line, not blank, no duplicates. Anything outside these limits is a tool error and nothing is sent; labels are never truncated. |
+| `requester_message_id` | Required with `buttons`: `message_id` of the inbound message from the person who asked for the operation. The plugin looks up who sent it. A message this server has not received in this chat since it started is an error: ask the user to send the request again. |
+
+One set covers the whole message. When the text is split into several messages,
+only the last one carries the buttons (and each part is 300 characters shorter,
+to leave room for the outcome line). The tool result ends with
+`buttons on id: <message_id>`; keep it to match a press back to what was asked.
+
+**Who can press:** the sender of the requester message, and admins. Admins are
+decided by im-core's `im_is_admin`, so the server's environment needs
+`IM_CORE_DIR` and `AGENT_SCOPES_DIR` (plus `ONCALL_ROLES_DB_URL` /
+`ONCALL_A0_USER_ID` if roles live in the database). Without them, or if the check
+fails or takes over 2 seconds, only the requester can press. Anyone else sees
+「只有發起的人或管理員可以按」 and nothing happens.
+
+**Once, for 3 minutes:** the first accepted press removes the buttons and writes
+who chose what on the message. Unpressed buttons are removed after 3 minutes with
+「按鈕已失效，請重新操作」, and nothing reaches the conversation. A restart also
+expires them: the message is rewritten the first time somebody presses.
+`edit_message` on a message with waiting buttons withdraws them.
+
+**What the conversation receives:** content `按鈕結果：<label>` with these
+attributes on the `<channel>` tag:
+
+| Attribute | Value |
+| --- | --- |
+| `button_choice` | Label of the pressed button (`"`, `<`, `>` are replaced by look-alikes). |
+| `button_index` | Position in `buttons`, starting at 0. |
+| `button_pressed_by` | `requester` or `admin`. |
+| `message_id` | The message that carried the buttons. |
+| `requester_message_id` | As passed to `reply`. |
+| `chat_id` | The conversation. |
+| `user`, `user_id` | Who pressed. Both are the user ID: a click carries no username. |
+| `ts` | When the press was handled. |
+
+Only a tag with the `button_choice` attribute is a button press. A typed or
+quoted message that says the same thing has no such attribute.
+
+Permission request buttons are a separate mechanism and are not affected.
 
 ## Inbound message fields
 
