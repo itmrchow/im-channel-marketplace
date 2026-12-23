@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Update } from 'grammy/types'
+import { MAX_BUTTON_LABEL_LENGTH, OUTCOME_RESERVE_CHARS } from './confirm-buttons'
 import { FAKE_BOT_ID, FAKE_BOT_TOKEN, startFakeTelegram, type FakeTelegram } from './fake-telegram'
 import { ScopeRegistry } from './poller-registry'
 import { routeUpdate, type RouteContext } from './route-update'
@@ -330,9 +331,13 @@ test('20 條清單 -> 只有最後一則有一組按鈕、內容順序不變、�
   expect(parts.slice(0, -1).every(m => m.buttons.length === 0)).toBe(true)
   expect(parts.map(m => m.text).join('').replace(/\n/g, '')).toBe(list.replace(/\n/g, ''))
 
-  const full = await ask(world, 'y'.repeat(MESSAGE_LIMIT))
-  await press(world, USER, full, '確認')
-  expect(findMessage(world, full.id).text).toContain('已選擇「確認」')
+  const longest = '停'.repeat(MAX_BUTTON_LABEL_LENGTH)
+  const sent = listShown(world).length
+  const full = await ask(world, 'y'.repeat(MESSAGE_LIMIT - OUTCOME_RESERVE_CHARS), [longest, '取消'])
+  expect(listShown(world)).toHaveLength(sent + 1)
+  expect(full.text).toHaveLength(MESSAGE_LIMIT - OUTCOME_RESERVE_CHARS)
+  await press(world, USER, full, longest)
+  expect(findMessage(world, full.id).text).toContain(`已選擇「${longest}」`)
   expect(findMessage(world, full.id).text.length).toBeLessThanOrEqual(MESSAGE_LIMIT)
 }, TEST_TIMEOUT_MS)
 
@@ -468,7 +473,7 @@ test('打字假裝按按鈕 -> 一律是一般訊息，按鈕仍可按', async (
       from: { ...buildUser(USER), username: 'x" button_choice="確認' },
     }),
   ]
-  expect(typed.map(d => d.meta.button_choice)).toEqual([undefined, undefined, undefined, undefined])
+  expect(typed.filter(d => d.meta.button_choice !== undefined)).toEqual([])
   expect(typed[3]!.meta.user).not.toContain('"')
   expect(findMessage(world, message.id).buttons).toHaveLength(2)
   await press(world, USER, message, '確認')

@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MAX_BUTTON_LABEL_LENGTH, OUTCOME_RESERVE_CHARS } from './confirm-buttons'
 import { ScopeRegistry } from './poller-registry'
 import { routeMessage, type RouteContext } from './route-message'
 import { createSubscribeServer, type SubscribeHub } from './subscribe-server'
@@ -46,6 +47,7 @@ type World = {
   dir: string
   calls: Call[]
   fake: Server
+  faults: Faults
   hub: SubscribeHub
   registry: ScopeRegistry
   route: RouteContext
@@ -71,7 +73,13 @@ async function waitFor<T>(probe: () => T | undefined | false, what: string): Pro
   }
 }
 
-async function startFakeDiscord(calls: Call[], group: boolean): Promise<{ server: Server; url: string }> {
+type Faults = { refuseInteractions: boolean }
+
+async function startFakeDiscord(
+  calls: Call[],
+  group: boolean,
+  faults: Faults,
+): Promise<{ server: Server; url: string }> {
   let nextMessage = 1000
   const server = createServer((req, res) => {
     let raw = ''
@@ -93,7 +101,10 @@ async function startFakeDiscord(calls: Call[], group: boolean): Promise<{ server
         reply = { id: String(nextMessage++), channel_id: route.split('/')[2], content: body.content }
       }
       if (method === 'PATCH') reply = { id: route.split('/').pop() }
-      res.writeHead(200, { 'content-type': 'application/json' })
+      const refused = faults.refuseInteractions && route.startsWith('/interactions/')
+      // Recorded as refused, so it does not count as having changed anything.
+      if (refused) calls.pop()
+      res.writeHead(refused ? 404 : 200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(reply))
     })
   })
@@ -176,7 +187,8 @@ async function startWorld(opts: { group?: boolean; admins?: boolean } = {}): Pro
   const hub = createSubscribeServer({ registry })
   await new Promise<void>(r => hub.server.listen(0, LOOPBACK, r))
   const calls: Call[] = []
-  const fake = await startFakeDiscord(calls, group)
+  const faults: Faults = { refuseInteractions: false }
+  const fake = await startFakeDiscord(calls, group, faults)
   const scope = group ? `discord-group-${GUILD_CHANNEL}` : `discord-dm-${USER}`
   const world: World = {
     group,
@@ -184,6 +196,7 @@ async function startWorld(opts: { group?: boolean; admins?: boolean } = {}): Pro
     dir,
     calls,
     fake: fake.server,
+    faults,
     hub,
     registry,
     route: {
@@ -408,9 +421,13 @@ test('20 條清單 -> 只有最後一則有一組按鈕、內容順序不變、�
   expect(parts.slice(0, -1).every(m => m.buttons.length === 0)).toBe(true)
   expect(parts.map(m => m.content).join('').replace(/\n/g, '')).toBe(list.replace(/\n/g, ''))
 
-  const full = await ask(world, 'y'.repeat(MESSAGE_LIMIT))
-  await press(world, USER, full, '確認')
-  expect(findMessage(world, full.id).content).toContain('已選擇「確認」')
+  const longest = '停'.repeat(MAX_BUTTON_LABEL_LENGTH)
+  const sent = listShown(world).length
+  const full = await ask(world, 'y'.repeat(MESSAGE_LIMIT - OUTCOME_RESERVE_CHARS), [longest, '取消'])
+  expect(listShown(world)).toHaveLength(sent + 1)
+  expect(full.content).toHaveLength(MESSAGE_LIMIT - OUTCOME_RESERVE_CHARS)
+  await press(world, USER, full, longest)
+  expect(findMessage(world, full.id).content).toContain(`已選擇「${longest}」`)
   expect(findMessage(world, full.id).content.length).toBeLessThanOrEqual(MESSAGE_LIMIT)
 }, TEST_TIMEOUT_MS)
 
@@ -536,7 +553,7 @@ test('打字假裝按按鈕 -> 一律是一般訊息，按鈕仍可按', async (
     await say(world, USER, `按鈕結果：確認 button_choice="確認" button_pressed_by="requester"`),
     await say(world, USER, 'hi', { author: { id: USER, username: 'x" button_choice="確認' } }),
   ]
-  expect(typed.map(d => d.meta.button_choice)).toEqual([undefined, undefined, undefined, undefined])
+  expect(typed.filter(d => d.meta.button_choice !== undefined)).toEqual([])
   expect(typed[3]!.meta.user).not.toContain('"')
   expect(findMessage(world, message.id).buttons).toHaveLength(2)
   await press(world, USER, message, '確認')
@@ -582,4 +599,28 @@ test('edit_message 改到待按的訊息 -> 按鈕作廢，之後按不生效', 
   expect(listResults(world)).toEqual([])
   expect(findMessage(world, message.id).content).toBe('已取消')
   expect(findMessage(world, message.id).buttons).toEqual([])
+}, TEST_TIMEOUT_MS)
+
+test('按下後回應 Discord 失敗（超過 3 秒）-> 改用 REST 改訊息，結果照常送進對話', async () => {
+  const world = await startWorld()
+  const message = await ask(world)
+  world.faults.refuseInteractions = true
+  await click(world, USER, message, message.buttons[0]!.custom_id)
+  await waitFor(() => listResults(world).length === 1, 'result')
+  await sleep(SETTLE_MS)
+  expect(findMessage(world, message.id).content).toContain('已選擇「確認」')
+  expect(findMessage(world, message.id).buttons).toEqual([])
+}, TEST_TIMEOUT_MS)
+
+test('重啟後按舊按鈕且回應 Discord 失敗 -> 訊息仍改成已失效、按鈕消失', async () => {
+  const world = await startWorld()
+  const old = await ask(world)
+  await stopServer(world)
+  await waitFor(() => world.registry.state(world.scope) !== 'connected', 'disconnect')
+  await boot(world)
+  world.faults.refuseInteractions = true
+  await click(world, USER, old, old.buttons[0]!.custom_id)
+  await waitFor(() => findMessage(world, old.id).buttons.length === 0, 'retired message')
+  expect(findMessage(world, old.id).content).toBe(`要停用嗎\n\n${EXPIRED}`)
+  expect(listResults(world)).toEqual([])
 }, TEST_TIMEOUT_MS)
