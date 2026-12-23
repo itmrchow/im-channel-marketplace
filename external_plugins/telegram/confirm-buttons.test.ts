@@ -1,0 +1,291 @@
+import { Database } from 'bun:sqlite'
+import { afterEach, expect, test } from 'bun:test'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  appendLine,
+  checkImAdmin,
+  createConfirmButtons,
+  handleButtonPress,
+  MAX_BUTTON_LABEL_LENGTH,
+  MAX_BUTTONS,
+  parseButtonRequest,
+  type ButtonDelivery,
+  type ButtonSurface,
+  type ConfirmButtons,
+} from './confirm-buttons'
+
+const IM_CORE_DIR = join(import.meta.dir, '..', 'im-core')
+const CHAT = '-100200'
+const REQUEST_MESSAGE = '42'
+const REQUESTER = '111'
+const ADMIN = '222'
+const STRANGER = '333'
+const BUTTON_MESSAGE = '900'
+const SHORT_TTL_MS = 30
+
+const dirs: string[] = []
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms))
+
+function makeDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'confirm-buttons-'))
+  dirs.push(dir)
+  return dir
+}
+
+type Setup = { buttons: ConfirmButtons; ids: string[]; id: string; expired: number[] }
+
+function setUp(opts: { isAdmin?: (id: string) => Promise<boolean>; now?: () => number; ttlMs?: number; arm?: boolean } = {}): Setup {
+  const buttons = createConfirmButtons({
+    isAdmin: opts.isAdmin ?? (async id => id === ADMIN),
+    ...(opts.now ? { now: opts.now } : {}),
+    ...(opts.ttlMs !== undefined ? { ttlMs: opts.ttlMs } : {}),
+  })
+  buttons.noteRequester(CHAT, REQUEST_MESSAGE, REQUESTER)
+  const pending = buttons.prepare(CHAT, { labels: ['確認', '取消'], requesterMessageId: REQUEST_MESSAGE })
+  const expired: number[] = []
+  if (opts.arm !== false) buttons.arm(pending.id, BUTTON_MESSAGE, async () => void expired.push(1))
+  return { buttons, ids: pending.buttons.map(b => b.customId), id: pending.id, expired }
+}
+
+test('沒帶 buttons -> 不產生按鈕要求', () => {
+  expect(parseButtonRequest(undefined, undefined)).toBeUndefined()
+  expect(parseButtonRequest(undefined, '42')).toBeUndefined()
+})
+
+test('數量與文字長度剛好在上限 -> 通過', () => {
+  const labels = Array.from({ length: MAX_BUTTONS }, (_, i) => `${i}`.padEnd(MAX_BUTTON_LABEL_LENGTH, '字'))
+  expect(parseButtonRequest(labels, 42)).toEqual({ labels, requesterMessageId: '42' })
+})
+
+test.each([
+  ['空陣列', [], '42', 'non-empty array'],
+  ['不是字串陣列', [1], '42', 'non-empty array'],
+  ['超過數量上限', Array.from({ length: MAX_BUTTONS + 1 }, (_, i) => `${i}`), '42', `max ${MAX_BUTTONS}`],
+  ['超過文字上限', ['字'.repeat(MAX_BUTTON_LABEL_LENGTH + 1)], '42', `max ${MAX_BUTTON_LABEL_LENGTH}`],
+  ['空白文字', ['  '], '42', 'blank'],
+  ['含換行', ['a\nb'], '42', 'single line'],
+  ['重複', ['確認', '確認'], '42', 'unique'],
+  ['缺 requester_message_id', ['確認'], undefined, 'requester_message_id is required'],
+])('%s -> 回明確錯誤', (_name, labels, requester, message) => {
+  expect(() => parseButtonRequest(labels, requester)).toThrow(message)
+})
+
+test('發起訊息不在收訊紀錄 -> 拒絕建立按鈕', () => {
+  const buttons = createConfirmButtons({ isAdmin: async () => false })
+  buttons.noteRequester(CHAT, REQUEST_MESSAGE, REQUESTER)
+  expect(() => buttons.prepare('999', { labels: ['確認'], requesterMessageId: REQUEST_MESSAGE })).toThrow('not a message received')
+  expect(() => buttons.prepare(CHAT, { labels: ['確認'], requesterMessageId: '43' })).toThrow('not a message received')
+})
+
+test('發起人按 -> 受理並帶回選項與原訊息', async () => {
+  const { buttons, ids } = setUp()
+  expect(await buttons.press(ids[1]!, REQUESTER)).toEqual({
+    kind: 'accepted', choice: '取消', choiceIndex: 1, byAdmin: false, chatId: CHAT, requesterMessageId: REQUEST_MESSAGE,
+  })
+})
+
+test('admin 按別人發起的 -> 受理並標示 admin', async () => {
+  const { buttons, ids } = setUp()
+  expect(await buttons.press(ids[0]!, ADMIN)).toMatchObject({ kind: 'accepted', choice: '確認', byAdmin: true })
+})
+
+test('發起人按 -> 不查 admin 名單', async () => {
+  let asked = 0
+  const { buttons, ids } = setUp({ isAdmin: async () => { asked += 1; return false } })
+  await buttons.press(ids[0]!, REQUESTER)
+  expect(asked).toBe(0)
+})
+
+test('其他人按 -> 拒絕，發起人之後仍可按', async () => {
+  const { buttons, ids } = setUp()
+  expect(await buttons.press(ids[0]!, STRANGER)).toEqual({ kind: 'forbidden' })
+  expect(await buttons.press(ids[0]!, REQUESTER)).toMatchObject({ kind: 'accepted' })
+})
+
+test('admin 查詢失敗 -> 視為非 admin', async () => {
+  const { buttons, ids } = setUp({ isAdmin: async () => { throw new Error('boom') } })
+  expect(await buttons.press(ids[0]!, ADMIN)).toEqual({ kind: 'forbidden' })
+})
+
+test('同一則再按一次 -> 回已按過', async () => {
+  const { buttons, ids } = setUp()
+  await buttons.press(ids[0]!, REQUESTER)
+  expect(await buttons.press(ids[1]!, REQUESTER)).toEqual({ kind: 'used' })
+})
+
+test('admin 查詢期間發起人先按 -> 只生效一次', async () => {
+  const { buttons, ids } = setUp({ isAdmin: async () => { await sleep(20); return true } })
+  const [byAdmin, byRequester] = await Promise.all([buttons.press(ids[0]!, ADMIN), buttons.press(ids[1]!, REQUESTER)])
+  expect(byRequester).toMatchObject({ kind: 'accepted', choice: '取消' })
+  expect(byAdmin).toEqual({ kind: 'used' })
+})
+
+test('admin 查詢期間逾時 -> 不受理', async () => {
+  const { buttons, ids, expired } = setUp({ ttlMs: SHORT_TTL_MS, isAdmin: async () => { await sleep(SHORT_TTL_MS * 3); return true } })
+  expect(await buttons.press(ids[0]!, ADMIN)).toEqual({ kind: 'expired' })
+  expect(expired).toHaveLength(1)
+})
+
+test('超過期限沒按 -> 改寫訊息一次，之後按回已失效', async () => {
+  const { buttons, ids, expired } = setUp({ ttlMs: SHORT_TTL_MS })
+  await sleep(SHORT_TTL_MS * 3)
+  expect(expired).toHaveLength(1)
+  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+  expect(expired).toHaveLength(1)
+})
+
+test('timer 沒跑但時間已超過期限 -> 按下時判失效', async () => {
+  let clock = 1000
+  const { buttons, ids, expired } = setUp({ now: () => clock })
+  clock += 3 * 60 * 1000
+  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+  expect(expired).toHaveLength(1)
+})
+
+test('按下比送出回應早到 -> 照常受理，之後 arm 不起 timer', async () => {
+  const { buttons, ids, id } = setUp({ arm: false, ttlMs: SHORT_TTL_MS })
+  expect(await buttons.press(ids[0]!, REQUESTER)).toMatchObject({ kind: 'accepted' })
+  const expired: number[] = []
+  buttons.arm(id, BUTTON_MESSAGE, async () => void expired.push(1))
+  await sleep(SHORT_TTL_MS * 3)
+  expect(expired).toEqual([])
+})
+
+test('重啟前的按鈕 -> unknown', async () => {
+  const { ids } = setUp()
+  const restarted = createConfirmButtons({ isAdmin: async () => true })
+  expect(await restarted.press(ids[0]!, REQUESTER)).toEqual({ kind: 'unknown' })
+})
+
+test('訊息被改寫 -> 那組按鈕作廢，timer 不再改寫', async () => {
+  const { buttons, ids, expired } = setUp({ ttlMs: SHORT_TTL_MS })
+  expect(buttons.cancel(CHAT, '901')).toBe(false)
+  expect(buttons.cancel(CHAT, BUTTON_MESSAGE)).toBe(true)
+  await sleep(SHORT_TTL_MS * 3)
+  expect(expired).toEqual([])
+  expect(await buttons.press(ids[0]!, REQUESTER)).toEqual({ kind: 'expired' })
+})
+
+type Recorded = { surface: ButtonSurface; calls: string[]; delivered: ButtonDelivery[] }
+
+function record(failResolve = false): Recorded {
+  const calls: string[] = []
+  return {
+    calls,
+    delivered: [],
+    surface: {
+      notice: async text => void calls.push(`notice:${text}`),
+      resolve: async (toast, line) => {
+        if (failResolve) throw new Error('edit failed')
+        calls.push(`resolve:${toast}|${line}`)
+      },
+      retire: async (toast, line) => void calls.push(`retire:${toast}|${line}`),
+    },
+  }
+}
+
+async function press(buttons: ConfirmButtons, customId: string, userId: string, out: Recorded): Promise<void> {
+  await handleButtonPress({
+    buttons,
+    customId,
+    messageId: BUTTON_MESSAGE,
+    presser: { id: userId, user: `user${userId}`, label: `@user${userId}` },
+    surface: out.surface,
+    deliver: async delivery => void out.delivered.push(delivery),
+  })
+}
+
+test('受理 -> 訊息記下誰選了什麼，結果用結構化欄位送進對話', async () => {
+  const { buttons, ids } = setUp()
+  const out = record()
+  await press(buttons, ids[0]!, ADMIN, out)
+  expect(out.calls).toEqual(['resolve:已選擇「確認」|已選擇「確認」（由 管理員 @user222 按下）'])
+  expect(out.delivered).toHaveLength(1)
+  expect(out.delivered[0]!.content).toBe('按鈕結果：確認')
+  const { ts, ...meta } = out.delivered[0]!.meta
+  expect(Number.isNaN(Date.parse(ts!))).toBe(false)
+  expect(meta).toEqual({
+    chat_id: CHAT,
+    message_id: BUTTON_MESSAGE,
+    user: 'user222',
+    user_id: ADMIN,
+    button_choice: '確認',
+    button_index: '0',
+    button_pressed_by: 'admin',
+    requester_message_id: REQUEST_MESSAGE,
+  })
+})
+
+test('改寫訊息失敗 -> 結果仍送進對話', async () => {
+  const { buttons, ids } = setUp()
+  const out = record(true)
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.delivered).toHaveLength(1)
+})
+
+test('其他人、重複按、重啟前按鈕 -> 只提示，不送結果', async () => {
+  const { buttons, ids } = setUp()
+  const out = record()
+  await press(buttons, ids[0]!, STRANGER, out)
+  await press(createConfirmButtons({ isAdmin: async () => true }), ids[0]!, REQUESTER, out)
+  await buttons.press(ids[0]!, REQUESTER)
+  await press(buttons, ids[0]!, REQUESTER, out)
+  expect(out.calls).toEqual([
+    'notice:只有發起的人或管理員可以按',
+    'retire:按鈕已失效，請重新操作|按鈕已失效，請重新操作',
+    'notice:這則已經有人按過了',
+  ])
+  expect(out.delivered).toEqual([])
+})
+
+test('appendLine -> 結果接在原文之後', () => {
+  expect(appendLine('清單', '結果')).toBe('清單\n\n結果')
+})
+
+test('admins 檔列名者 -> 是 admin，其他人不是', async () => {
+  const scopes = makeDir()
+  writeFileSync(join(scopes, 'telegram-admins.json'), JSON.stringify({ admins: [ADMIN] }))
+  const env = { PATH: process.env.PATH, IM_CORE_DIR, AGENT_SCOPES_DIR: scopes, IM_PROJECTS_DIR: scopes }
+  expect(await checkImAdmin('telegram', ADMIN, env)).toBe(true)
+  expect(await checkImAdmin('telegram', STRANGER, env)).toBe(false)
+  expect(await checkImAdmin('discord', ADMIN, env)).toBe(false)
+})
+
+test('有角色資料庫 -> A0 與 A1 是 admin', async () => {
+  const dir = makeDir()
+  const dbPath = join(dir, 'roles.db')
+  const db = new Database(dbPath)
+  db.run('CREATE TABLE a1_members (user_id TEXT)')
+  db.run('INSERT INTO a1_members VALUES (?)', [ADMIN])
+  db.close()
+  const env = {
+    PATH: process.env.PATH, IM_CORE_DIR, AGENT_SCOPES_DIR: dir, IM_PROJECTS_DIR: dir,
+    ONCALL_ROLES_DB_URL: `sqlite:///${dbPath}`, ONCALL_A0_USER_ID: '555',
+  }
+  expect(await checkImAdmin('discord', ADMIN, env)).toBe(true)
+  expect(await checkImAdmin('discord', '555', env)).toBe(true)
+  expect(await checkImAdmin('discord', STRANGER, env)).toBe(false)
+})
+
+test('缺 IM_CORE_DIR、lib 不存在或缺 AGENT_SCOPES_DIR -> 不是 admin', async () => {
+  const scopes = makeDir()
+  writeFileSync(join(scopes, 'telegram-admins.json'), JSON.stringify({ admins: [ADMIN] }))
+  const base = { PATH: process.env.PATH, AGENT_SCOPES_DIR: scopes, IM_PROJECTS_DIR: scopes }
+  expect(await checkImAdmin('telegram', ADMIN, base)).toBe(false)
+  expect(await checkImAdmin('telegram', ADMIN, { ...base, IM_CORE_DIR: join(scopes, 'nope') })).toBe(false)
+  expect(await checkImAdmin('telegram', ADMIN, { PATH: process.env.PATH, IM_CORE_DIR, IM_PROJECTS_DIR: scopes })).toBe(false)
+})
+
+test('admin 查詢逾時 -> 不是 admin', async () => {
+  const root = makeDir()
+  mkdirSync(join(root, 'scripts', 'lib'), { recursive: true })
+  writeFileSync(join(root, 'scripts', 'lib', 'lib-loader.sh'), 'im_is_admin() { sleep 5; return 0; }\n')
+  expect(await checkImAdmin('telegram', ADMIN, { PATH: process.env.PATH, IM_CORE_DIR: root }, 100)).toBe(false)
+})
