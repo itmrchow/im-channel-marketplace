@@ -20,15 +20,15 @@ describe('parseInstalledPlugins', () => {
     const raw = JSON.stringify({
       version: 2,
       plugins: {
-        'discord@itmrchow-plugins': [
+        'discord@im-channel-marketplace': [
           { version: '0.0.7', gitCommitSha: 'abc123', installPath: '/x' },
         ],
-        'telegram@itmrchow-plugins': [{ version: '0.1.2', gitCommitSha: 'def456' }],
+        'telegram@im-channel-marketplace': [{ version: '0.1.2', gitCommitSha: 'def456' }],
       },
     })
     expect(parseInstalledPlugins(raw)).toEqual({
-      'discord@itmrchow-plugins': { version: '0.0.7', sha: 'abc123' },
-      'telegram@itmrchow-plugins': { version: '0.1.2', sha: 'def456' },
+      'discord@im-channel-marketplace': { version: '0.0.7', sha: 'abc123' },
+      'telegram@im-channel-marketplace': { version: '0.1.2', sha: 'def456' },
     })
   })
 

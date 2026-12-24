@@ -132,7 +132,7 @@ export function resolveChannelSpec(pluginRoot: string | undefined): string | und
  * after a bare `--channels` run until the next token that starts with `-`.
  *
  * @param args - Argument vector (program name may be included).
- * @param channelSpec - Entry to look for, e.g. `plugin:telegram@itmrchow-plugins`.
+ * @param channelSpec - Entry to look for, e.g. `plugin:telegram@im-channel-marketplace`.
  * @returns true when found.
  */
 export function hasChannelFlag(args: readonly string[], channelSpec: string): boolean {

@@ -23,7 +23,7 @@ import type { InboundEnvelope } from './subscribe-protocol'
 
 const USER_ID = 111
 const HUB_SCOPE = `telegram-dm-${USER_ID}`
-const CHANNEL_SPEC = 'plugin:telegram@itmrchow-plugins'
+const CHANNEL_SPEC = 'plugin:telegram@im-channel-marketplace'
 const SESSION_NAME = 'JP-412 [infra]: DB'
 const LOOPBACK = '127.0.0.1'
 const WAIT_TIMEOUT_MS = 10_000
@@ -169,7 +169,7 @@ async function startWorld(opts: WorldOpts = {}): Promise<World> {
       HOME: homeDir,
       CLAUDE_CONFIG_DIR: configDir,
       CLAUDE_CODE_SESSION_ID: sessionId,
-      CLAUDE_PLUGIN_ROOT: join(rootDir, 'plugins', 'cache', 'itmrchow-plugins', 'telegram', '0.12.0'),
+      CLAUDE_PLUGIN_ROOT: join(rootDir, 'plugins', 'cache', 'im-channel-marketplace', 'telegram', '0.12.0'),
       AGENT_RESTART_STATE_DIR: join(rootDir, 'agent-restart'),
       INVITES_FILE: join(rootDir, 'invites.json'),
       ...opts.env?.(stateDir),

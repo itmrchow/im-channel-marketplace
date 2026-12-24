@@ -7,7 +7,7 @@
  *   2. When a bot server boots, it checks the marker; if present it messages
  *      the paired owner(s) "the agent is back", listing the plugin versions
  *      now loaded and flagging any that changed across the restart
- *      (e.g. `discord@itmrchow-plugins 0.0.7 -> 0.0.8`).
+ *      (e.g. `discord@im-channel-marketplace 0.0.7 -> 0.0.8`).
  *   3. The marker is claimed atomically (rename) before sending, so a boot
  *      race between the telegram and discord servers yields exactly ONE
  *      notice to the owner, never one per channel and never a repeat on the

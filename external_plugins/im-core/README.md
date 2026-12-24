@@ -61,8 +61,8 @@ im-core 的 shell lib 住在本 plugin 內；唯一向宿主借的是 tmux 函�
 ### 1. 安裝並 pin 版本
 
 ```bash
-claude plugin marketplace add itmrchow/itmrchow-plugins
-claude plugin install im-core@itmrchow-plugins --scope user
+claude plugin marketplace add itmrchow/im-channel-marketplace
+claude plugin install im-core@im-channel-marketplace --scope user
 ```
 
 ### 2. 解析 pinned installPath
@@ -70,7 +70,7 @@ claude plugin install im-core@itmrchow-plugins --scope user
 版本化 cache 目錄的路徑不可寫死（含版號，每次 bump 就變），執行時查 `installed_plugins.json`：
 
 ```bash
-export IM_CORE_DIR="$(jq -r --arg key "im-core@itmrchow-plugins" '
+export IM_CORE_DIR="$(jq -r --arg key "im-core@im-channel-marketplace" '
     (.plugins[$key] // [])
     | map(select(.scope == "user"))
     | (.[0].installPath // empty)
@@ -113,7 +113,7 @@ source "$IM_CORE_DIR/scripts/lib/lib-loader.sh" || {
 新版本讓服務開不了機」，在呼叫 `plugin update` **之前**先驗 marketplace clone 內的候選版本：
 
 ```bash
-CANDIDATE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/itmrchow-plugins/external_plugins/im-core"
+CANDIDATE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/im-channel-marketplace/external_plugins/im-core"
 # 1. manifest 與 loader 在
 [ -r "$CANDIDATE/scripts/lib/manifest.txt" ] && [ -r "$CANDIDATE/scripts/lib/lib-loader.sh" ] || exit 1
 # 2. manifest 列出的檔案都在，且語法過
@@ -137,7 +137,7 @@ done < <(grep -v '^[[:space:]]*#' "$CANDIDATE/scripts/lib/manifest.txt" | grep -
 | 症狀 | 原因 | 處置 |
 |---|---|---|
 | `[im-core/lib-loader] AGENT_SCOPES_DIR 未設 ...` | 宿主沒 export 這個變數 | 照 §3 補上；本 plugin 刻意不給預設值 |
-| `[im-core/lib-loader] manifest 列出的 lib 缺檔：...` | 安裝不完整，或 manifest 與實際檔案漂移 | 重跑 `claude plugin update im-core@itmrchow-plugins`；仍缺就是該版本壞了，照下方退版 |
+| `[im-core/lib-loader] manifest 列出的 lib 缺檔：...` | 安裝不完整，或 manifest 與實際檔案漂移 | 重跑 `claude plugin update im-core@im-channel-marketplace`；仍缺就是該版本壞了，照下方退版 |
 | skill 回報 `IM_CORE_DIR not set — launcher 未匯出` | §2 的賦值漏了 `export` | 見 §2；只賦值不 export 時 launcher 自己會過、agent 內每個指令都會掛 |
 | `/clear`、`/resume` 回「切換失敗：IM_TMUX_LIB 未設定或載入失敗」 | 宿主 launcher 沒 export `IM_TMUX_LIB`，或路徑不是 carrier 的 `scripts/lib-scope-tmux.sh` | launcher 匯出 `IM_TMUX_LIB="$REPO_ROOT/scripts/lib-scope-tmux.sh"` 後重啟；部署時 carrier 先於 plugin 更新 |
 | `/resume` 找不到任何東西、pointer / ledger 都是空的 | `AGENT_SCOPES_DIR` 指到打錯字的路徑 | loader 只驗非空、不驗路徑是否是你想的那個（那是宿主的設定責任）。用 `ls "$AGENT_SCOPES_DIR"` 對一次 |
@@ -147,8 +147,8 @@ done < <(grep -v '^[[:space:]]*#' "$CANDIDATE/scripts/lib/manifest.txt" | grep -
 `installPath` 是版本化 cache 目錄，舊版**不會**被刪，所以退版就是把 `IM_CORE_DIR` 指回去：
 
 ```bash
-ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/itmrchow-plugins/im-core/"   # 可用版本
-export IM_CORE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/itmrchow-plugins/im-core/<舊版號>"
+ls "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/im-channel-marketplace/im-core/"   # 可用版本
+export IM_CORE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache/im-channel-marketplace/im-core/<舊版號>"
 ```
 
 宿主重啟後即以舊版服務。這是 §4 preflight「不過就不動 pin」的手動版本 —— 兩者都靠同一件事：

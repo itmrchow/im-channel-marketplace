@@ -1,4 +1,4 @@
-# itmrchow-plugins
+# im-channel-marketplace
 
 fork 自 Anthropic 官方 plugin 目錄的個人 marketplace。`plugins/` 多為官方 vendored、`external_plugins/` 原為第三方 MCP wrapper，但其中數個（`telegram` / `discord` 等）本 repo 已有自己的改動，跟 upstream 分家了。
 
@@ -21,4 +21,4 @@ Plugin 改動 merge 進 main 後**不會自動生效**：agent 讀的是本機 p
 
 ## PR base 防呆（本 repo 是 fork）
 
-發 PR 前必明確指定 base repo 為本 fork：`gh pr create --repo itmrchow/itmrchow-plugins`。裸跑 `gh pr create` 會把 base 打到 anthropics upstream，導致 PR 誤發上游 + diff 外洩。發完 `gh pr view` 確認 base。
+發 PR 前必明確指定 base repo 為本 fork：`gh pr create --repo itmrchow/im-channel-marketplace`。裸跑 `gh pr create` 會把 base 打到 anthropics upstream，導致 PR 誤發上游 + diff 外洩。發完 `gh pr view` 確認 base。
