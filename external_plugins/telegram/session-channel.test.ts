@@ -15,7 +15,7 @@ import {
 } from './session-channel'
 
 const POINTER = '/home/u/.claude/channels/telegram-session-direct.json'
-const SPEC = 'plugin:telegram@itmrchow-plugins'
+const SPEC = 'plugin:telegram@im-channel-marketplace'
 const SID = '1cf90a25-0dd0-4447-b7f1-ebf989600053'
 
 const readerOf = (content: string | undefined) => (): string => {
@@ -63,8 +63,8 @@ test('指標檔：合法 -> 開並給 stateDir', () => {
 })
 
 test('plugin 安裝路徑 -> --channels 項目', () => {
-  expect(resolveChannelSpec('/Users/u/.claude/plugins/cache/itmrchow-plugins/telegram/0.12.0')).toBe(SPEC)
-  expect(resolveChannelSpec('/Users/u/.claude/plugins/cache/itmrchow-plugins/telegram/0.12.0/')).toBe(SPEC)
+  expect(resolveChannelSpec('/Users/u/.claude/plugins/cache/im-channel-marketplace/telegram/0.12.0')).toBe(SPEC)
+  expect(resolveChannelSpec('/Users/u/.claude/plugins/cache/im-channel-marketplace/telegram/0.12.0/')).toBe(SPEC)
   expect(resolveChannelSpec(undefined)).toBeUndefined()
   expect(resolveChannelSpec('/repo/external_plugins/telegram')).toBeUndefined()
 })

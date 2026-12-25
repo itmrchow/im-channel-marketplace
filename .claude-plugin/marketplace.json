@@ -1,6 +1,6 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "itmrchow-plugins",
+  "name": "im-channel-marketplace",
   "description": "Directory of popular Claude Code extensions including development tools, productivity plugins, and MCP integrations",
   "owner": {
     "name": "Anthropic",
@@ -986,7 +986,7 @@
       },
       "category": "productivity",
       "source": "./external_plugins/im-core",
-      "homepage": "https://github.com/itmrchow/itmrchow-plugins/tree/main/external_plugins/im-core"
+      "homepage": "https://github.com/itmrchow/im-channel-marketplace/tree/main/external_plugins/im-core"
     },
     {
       "name": "imessage",
@@ -1014,7 +1014,7 @@
       },
       "category": "productivity",
       "source": "./external_plugins/internal-inject",
-      "homepage": "https://github.com/itmrchow/itmrchow-plugins/tree/main/external_plugins/internal-inject"
+      "homepage": "https://github.com/itmrchow/im-channel-marketplace/tree/main/external_plugins/internal-inject"
     },
     {
       "name": "jdtls-lsp",

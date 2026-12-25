@@ -48,7 +48,7 @@ Integration type 選 **Guild Install**。複製 **Generated URL** 開啟，把 b
 
 安裝 plugin：
 ```
-/plugin install discord@itmrchow-plugins
+/plugin install discord@im-channel-marketplace
 /reload-plugins
 ```
 
@@ -67,7 +67,7 @@ Integration type 選 **Guild Install**。複製 **Generated URL** 開啟，把 b
 不帶這個旗標 server 不會連線 — 離開 session 後重開：
 
 ```sh
-claude --channels plugin:discord@itmrchow-plugins
+claude --channels plugin:discord@im-channel-marketplace
 ```
 
 **7. 配對。**

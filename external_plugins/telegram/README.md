@@ -28,7 +28,7 @@ These are Claude Code commands — run `claude` to start a session first.
 
 Install the plugin:
 ```
-/plugin install telegram@itmrchow-plugins
+/plugin install telegram@im-channel-marketplace
 /reload-plugins
 ```
 
@@ -47,7 +47,7 @@ Writes `TELEGRAM_BOT_TOKEN=...` to `~/.claude/channels/telegram/.env` (this path
 The server won't connect without this — exit your session and start a new one:
 
 ```sh
-claude --channels plugin:telegram@itmrchow-plugins
+claude --channels plugin:telegram@im-channel-marketplace
 ```
 
 **5. Pair.**

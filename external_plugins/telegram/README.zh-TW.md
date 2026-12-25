@@ -28,7 +28,7 @@ BotFather 回覆的 token 長得像 `123456789:AAHfiqksKZ8...` — 整串都是 
 
 安裝 plugin：
 ```
-/plugin install telegram@itmrchow-plugins
+/plugin install telegram@im-channel-marketplace
 /reload-plugins
 ```
 
@@ -47,7 +47,7 @@ BotFather 回覆的 token 長得像 `123456789:AAHfiqksKZ8...` — 整串都是 
 不帶這個旗標 server 不會連線 — 離開 session 後重開：
 
 ```sh
-claude --channels plugin:telegram@itmrchow-plugins
+claude --channels plugin:telegram@im-channel-marketplace
 ```
 
 **5. 配對。**

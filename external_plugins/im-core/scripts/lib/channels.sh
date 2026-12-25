@@ -8,7 +8,7 @@
 # telegram/poller.ts、discord/discord-poller.ts 的字面值相同，
 # tests/parity.test.sh 釘住這條。以前這是跨 repo 的口頭約定，現在是測試。
 #
-# Channel name == plugin name in itmrchow-plugins, so the launcher maps a
+# Channel name == plugin name in im-channel-marketplace, so the launcher maps a
 # channel to its plugin tag with an identity mapping (plugin:<name>@...).
 
 # Channel names MUST stay [a-z0-9-]: the launcher interpolates them unquoted
@@ -51,7 +51,7 @@ channels_is_known() {
 # apart, and so adding a channel touches exactly two places: KNOWN_CHANNELS and
 # this case.
 #
-# The defaults MUST match the plugin-side fallbacks in itmrchow-plugins
+# The defaults MUST match the plugin-side fallbacks in im-channel-marketplace
 # (internal-inject server.ts 7844). A mismatch means the watchdog probes a port
 # nothing ever listens on, reads that as a dead agent, and restarts the box
 # every cycle forever.
