@@ -20,26 +20,19 @@ defaults:
 
 env:
   BUN_VERSION: 1.4.4
-  # telegram 的 poller-tsx 測試找不到 tsx 會整組 skip。
   TSX_VERSION: 4.23.16
 
+# 固定 ubuntu-22.04：與跑這些外掛的 VM 相同。公開 repo 不計執行分鐘數，拆成多個 job 同時跑。
 jobs:
-  test:
-    name: ${{ matrix.name }}
-    # 固定版本：與跑這些外掛的 VM 相同。
+  telegram:
+    name: telegram ${{ matrix.shard }}/2
     runs-on: ubuntu-22.04
     timeout-minutes: 10
-    # 公開 repo 不計執行分鐘數，拆成多個 job 同時跑。
+    # telegram 最久，依測試檔切成兩半。
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # telegram 最久，依測試檔切成兩半。
-          - { name: telegram 1/2, plugin: telegram, command: bun test --shard=1/2 }
-          - { name: telegram 2/2, plugin: telegram, command: bun test --shard=2/2 }
-          - { name: discord, plugin: discord, command: bun test }
-          - { name: internal-inject, plugin: internal-inject, command: bun test }
-          - { name: im-core, plugin: im-core, command: bash scripts/im-send.test.sh }
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,18 +42,49 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      # telegram 的 poller-tsx 測試需要 node 與 tsx。
+      # poller-tsx 測試需要 node 與 tsx，找不到 tsx 會整組 skip。
       - uses: actions/setup-node@v7
-        if: ${{ matrix.plugin == 'telegram' }}
         with:
           node-version: 22
 
       - name: Install tsx
-        if: ${{ matrix.plugin == 'telegram' }}
         run: npm install -g "tsx@$TSX_VERSION"
 
-      - name: test
-        working-directory: external_plugins/${{ matrix.plugin }}
+      - name: bun test (telegram)
+        working-directory: external_plugins/telegram
         run: |
-          [ ! -f package.json ] || bun install --frozen-lockfile
-          ${{ matrix.command }}
+          bun install --frozen-lockfile
+          bun test --shard=${{ matrix.shard }}/2
+
+  others:
+    name: discord, internal-inject, im-core
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0 (sha-pinned)
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: bun test (discord)
+        working-directory: external_plugins/discord
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
+      # 排在 discord 後面，不單獨開 job：剛開機的 runner 上單獨跑時，grandparent 被砍掉的
+      # orphan 測試常超時（server 開始 listen 後才查 grandparent pid，機器忙時會輸給測試）。
+      - name: bun test (internal-inject)
+        if: ${{ !cancelled() }}
+        working-directory: external_plugins/internal-inject
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
+      - name: im-send test (im-core)
+        if: ${{ !cancelled() }}
+        working-directory: external_plugins/im-core
+        run: bash scripts/im-send.test.sh
