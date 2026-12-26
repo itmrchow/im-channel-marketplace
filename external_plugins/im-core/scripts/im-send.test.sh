@@ -49,7 +49,6 @@ PATH="$tmp:$PATH" DISCORD_BOT_TOKEN=dc-test "$SEND" discord 1 'u'
 check "discord curl is time-bounded" '[[ "$(cat "$tmp/curl.args")" == *"--connect-timeout 10 --max-time 30 "* ]]'
 rm -rf "$tmp"
 
-check "broken on purpose" 'false'
 # --- unknown source errors ---
 if TELEGRAM_BOT_TOKEN=x "$SEND" slack 1 hi 2>/dev/null; then bad "unknown source should error"; else ok "unknown source errors"; fi
 

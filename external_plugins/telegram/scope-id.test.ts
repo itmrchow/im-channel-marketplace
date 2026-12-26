@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { buildScopeId, isValidScopeId, normalizeScopeSegment } from './scope-id'
 
 test('normalizeScopeSegment 把前導負號換成 n', () => {
-  expect(normalizeScopeSegment(-1001234567890)).toBe('broken-on-purpose')
+  expect(normalizeScopeSegment(-1001234567890)).toBe('n1001234567890')
 })
 
 test('normalizeScopeSegment 保留正數原樣', () => {
