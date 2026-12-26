@@ -22,7 +22,8 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # 固定版本：與跑這些外掛的 VM 相同。
+    runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
