@@ -49,11 +49,6 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - name: Install tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq jq tmux >/dev/null
-
       # telegram 的 poller-tsx 測試需要 node 與 tsx。
       - uses: actions/setup-node@v7
         if: ${{ matrix.plugin == 'telegram' }}
