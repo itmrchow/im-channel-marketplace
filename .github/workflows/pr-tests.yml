@@ -2,6 +2,9 @@ name: PR Tests
 
 on:
   pull_request:
+    # 只改文件的 PR 不跑測試：四個外掛的測試不讀任何 .md。
+    paths-ignore:
+      - '**.md'
 
 permissions:
   contents: read
@@ -22,9 +25,21 @@ env:
 
 jobs:
   test:
+    name: ${{ matrix.name }}
     # 固定版本：與跑這些外掛的 VM 相同。
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    # 公開 repo 不計執行分鐘數，拆成多個 job 同時跑。
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # telegram 最久，依測試檔切成兩半。
+          - { name: telegram 1/2, plugin: telegram, command: bun test --shard=1/2 }
+          - { name: telegram 2/2, plugin: telegram, command: bun test --shard=2/2 }
+          - { name: discord, plugin: discord, command: bun test }
+          - { name: internal-inject, plugin: internal-inject, command: bun test }
+          - { name: im-core, plugin: im-core, command: bash scripts/im-send.test.sh }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,38 +49,23 @@ jobs:
         with:
           bun-version: ${{ env.BUN_VERSION }}
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-
       - name: Install tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq jq tmux >/dev/null
-          npm install -g "tsx@$TSX_VERSION"
 
-      - name: bun test (telegram)
-        if: ${{ !cancelled() }}
-        working-directory: external_plugins/telegram
+      # telegram 的 poller-tsx 測試需要 node 與 tsx。
+      - uses: actions/setup-node@v7
+        if: ${{ matrix.plugin == 'telegram' }}
+        with:
+          node-version: 22
+
+      - name: Install tsx
+        if: ${{ matrix.plugin == 'telegram' }}
+        run: npm install -g "tsx@$TSX_VERSION"
+
+      - name: test
+        working-directory: external_plugins/${{ matrix.plugin }}
         run: |
-          bun install --frozen-lockfile
-          bun test
-
-      - name: bun test (discord)
-        if: ${{ !cancelled() }}
-        working-directory: external_plugins/discord
-        run: |
-          bun install --frozen-lockfile
-          bun test
-
-      - name: bun test (internal-inject)
-        if: ${{ !cancelled() }}
-        working-directory: external_plugins/internal-inject
-        run: |
-          bun install --frozen-lockfile
-          bun test
-
-      - name: im-send test (im-core)
-        if: ${{ !cancelled() }}
-        working-directory: external_plugins/im-core
-        run: bash scripts/im-send.test.sh
+          [ ! -f package.json ] || bun install --frozen-lockfile
+          ${{ matrix.command }}
