@@ -1,5 +1,6 @@
 # PR 檢查略過的測試。一行一個完整的測試名稱，上面的 # 註解寫原因。
-# 目前 CI 沒有另外排除任何測試；下面兩個是測試本身偵測到缺少工具後 skip。
+# 本檔只作紀錄，workflow 不讀取：目前 CI 沒有另外排除任何測試，
+# 下面兩個是測試本身偵測到缺少工具後 skip。
 
 # 檔案：external_plugins/telegram/session-direct-server.e2e.test.ts、session-direct.e2e.test.ts
 # 原因：需要外部工具 find-session（不在本 repo），GitHub runner 上沒有。
