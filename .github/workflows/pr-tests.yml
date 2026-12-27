@@ -1,0 +1,90 @@
+name: PR Tests
+
+on:
+  pull_request:
+    # 只改文件的 PR 不跑測試：四個外掛的測試不讀任何 .md。
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: read
+
+# 同一張 PR 重推時只跑最新的一次。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BUN_VERSION: 1.4.4
+  TSX_VERSION: 4.23.16
+
+# 固定 ubuntu-22.04：與跑這些外掛的 VM 相同。公開 repo 不計執行分鐘數，拆成多個 job 同時跑。
+jobs:
+  telegram:
+    name: telegram ${{ matrix.shard }}/2
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    # telegram 最久，依測試檔切成兩半。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0 (sha-pinned)
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # poller-tsx 測試需要 node 與 tsx，找不到 tsx 會整組 skip。
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install tsx
+        run: npm install -g "tsx@$TSX_VERSION"
+
+      - name: bun test (telegram)
+        working-directory: external_plugins/telegram
+        run: |
+          bun install --frozen-lockfile
+          bun test --shard=${{ matrix.shard }}/2
+
+  others:
+    name: discord, internal-inject, im-core
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0 (sha-pinned)
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: bun test (discord)
+        working-directory: external_plugins/discord
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
+      # 排在 discord 後面，不單獨開 job：剛開機的 runner 上單獨跑時，grandparent 被砍掉的
+      # orphan 測試常超時（server 開始 listen 後才查 grandparent pid，機器忙時會輸給測試）。
+      - name: bun test (internal-inject)
+        if: ${{ !cancelled() }}
+        working-directory: external_plugins/internal-inject
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
+      - name: im-send test (im-core)
+        if: ${{ !cancelled() }}
+        working-directory: external_plugins/im-core
+        run: bash scripts/im-send.test.sh
